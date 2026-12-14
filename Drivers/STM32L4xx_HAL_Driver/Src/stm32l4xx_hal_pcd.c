@@ -70,6 +70,14 @@
 
 #if defined (USB) || defined (USB_OTG_FS)
 
+#if defined (USB)
+/* Link-time compatibility marker, part of the USB HID EP0 patch v1.
+   Restoring an unpatched HAL source must fail the firmware link. */
+void USB_HID_HAL_PCD_EP0_Patch_v1_Required(void)
+{
+}
+#endif
+
 /* Private types -------------------------------------------------------------*/
 /* Private variables ---------------------------------------------------------*/
 /* Private constants ---------------------------------------------------------*/
@@ -2415,9 +2423,12 @@ static HAL_StatusTypeDef PCD_EP_ISR_Handler(PCD_HandleTypeDef *hpcd)
       /* Decode and service control endpoint interrupt */
 
       /* DIR bit = origin of the interrupt */
-      if ((wIstr & USB_ISTR_DIR) == 0U)
+      /* Complete an ACKed IN packet before a simultaneous OUT/SETUP. The
+         application may commit SET_ADDRESS/SET_CONFIGURATION on that ACK. */
+      if (((wIstr & USB_ISTR_DIR) == 0U) ||
+          ((PCD_GET_ENDPOINT(hpcd->Instance, PCD_ENDP0) & USB_EP_CTR_TX) != 0U))
       {
-        /* DIR = 0 */
+        /* Service the completed IN packet first. */
 
         /* DIR = 0 => IN  int */
         /* DIR = 0 implies that (EP_CTR_TX = 1) always */
@@ -2480,14 +2491,14 @@ static HAL_StatusTypeDef PCD_EP_ISR_Handler(PCD_HandleTypeDef *hpcd)
                         ep->pmaadress, (uint16_t)ep->xfer_count);
 
             ep->xfer_buff += ep->xfer_count;
-
-            /* Process Control Data OUT Packet */
-#if (USE_HAL_PCD_REGISTER_CALLBACKS == 1U)
-            hpcd->DataOutStageCallback(hpcd, 0U);
-#else
-            HAL_PCD_DataOutStageCallback(hpcd, 0U);
-#endif /* USE_HAL_PCD_REGISTER_CALLBACKS */
           }
+
+          /* A zero-length status OUT is also a completed control transfer. */
+#if (USE_HAL_PCD_REGISTER_CALLBACKS == 1U)
+          hpcd->DataOutStageCallback(hpcd, 0U);
+#else
+          HAL_PCD_DataOutStageCallback(hpcd, 0U);
+#endif /* USE_HAL_PCD_REGISTER_CALLBACKS */
 
           wEPVal = (uint16_t)PCD_GET_ENDPOINT(hpcd->Instance, PCD_ENDP0);
 

@@ -4,7 +4,7 @@
 #include <stdbool.h>
 
 #include "Core/Inc/main.h"
-#include "usbd_def.h"
+
 
 #ifdef __cplusplus
 extern "C"
@@ -83,7 +83,7 @@ extern "C"
     {
         I2C_HandleTypeDef* i2ch;
         RNG_HandleTypeDef* rngh;
-        USBD_HandleTypeDef* usbdh;
+        PCD_HandleTypeDef* pcdh;
         UART_HandleTypeDef* uarth;
     } setupInstructions;
 
@@ -269,7 +269,7 @@ extern "C"
 #define ROW_5 15
 #define SW_BTMODE 16
 #define SW_MACMODE 17
-#define BATPOW 18
+#define USB_POWER_SENSE 18
 
 // GENERAL DEFINES:
 #define MATRIX_W 17

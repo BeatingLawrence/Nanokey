@@ -163,7 +163,6 @@ extern "C"
         },
     };
 
-    void addKeyCode(report_keyboard_t* report, uint8_t kc);
 
     uint8_t keyToBitField(uint16_t kc);
 

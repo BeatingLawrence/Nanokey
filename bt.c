@@ -18,7 +18,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "../hal.h"
+#include "hal.h"
 #include "main.h"
 
 #define PAYLOAD_BUF_SIZE 64

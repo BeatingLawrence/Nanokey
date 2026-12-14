@@ -70,3 +70,6 @@ cscope.*
 ### Vagrant Patch ###
 *.box
 CMakeLists.txt.user
+
+# Keep the USB HAL compatibility patch with the reusable module.
+!usb/hal_pcd_ep0.patch

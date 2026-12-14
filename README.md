@@ -15,29 +15,46 @@
 <br><br><br>
 <h2>Installation Steps 🛠️</h2>
 
-1. make the build directory
+The `arm-none-eabi-gcc` toolchain is located through PATH:
 
-```
-mkdir build && cd build
-```
-
-2. make the build system, adding paths for the arm-none-eabi- toolchain
-
-```
-cmake -DCMAKE_C_COMPILER:FILEPATH=<path> -DCMAKE_CXX_COMPILER:FILEPATH=<path> -DCMAKE_LINKER:FILEPATH=<path> -DCMAKE_OBJCOPY:FILEPATH=<path> ..
+```sh
+cmake -S . -B /tmp/nanokey-firmware -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/nanokey-firmware
+mkdir -p build
+cp /tmp/nanokey-firmware/firmware.elf build/firmware.elf
 ```
 
-3. build the project
+Keep CMake caches and intermediate outputs outside the checkout. The two delivered
+outputs in `build/` are `firmware.elf` and `NanoKey Control.app`; the app build and
+installation steps are documented in [app/README.md](app/README.md).
+To select another toolchain, pass
+`-DARM_GNU_TOOLCHAIN_PREFIX=/path/to/bin/arm-none-eabi-`.
 
-```
-make
-```
+To enter the MCU's DFU bootloader:
 
-4. flash the firmware using a tool of your choice (openocd/STM32CubeProgrammer)
+- Press **Fn** first, then **Ins**, and hold both until the backlight turns off.
+- Alternatively, hold **Esc** while connecting/powering the keyboard.
 
+With firmware 0.4.0 or later, the app also provides **Go to DFU**. With the app
+closed, `python3 tools/enter_dfu.py` sends the same dedicated command;
+`--check` only reads HELLO. No settings are saved implicitly.
 
-After the first Nanokey flash, it will be possible to boot to DFU keeping ESC pressed at startup or using FN+INS shortcut.<br>
+In DFU the keyboard enumerates as `0483:df11`. Load the ELF through the CLI with
+verification, preserving the settings area starting at `0x08030000`.
+The linker limits firmware to the first 192 KiB to avoid overlapping settings.
+Do not use mass erase for a normal update.
 
+The reusable USB module is in [`usb`](usb/README.md).
+K8 Pro board integration is documented in
+[`usb/INTEGRATION.md`](usb/INTEGRATION.md).
+
+### Desktop settings app
+
+The Qt desktop project is in [`app/`](app/README.md). It automatically recognizes
+NanoKey and supports brightness, per-key background/accent colors and an explicit save. The firmware and
+app compile the same [C protocol](protocol/nanokey_protocol.h), documented in
+[protocol.md](protocol/protocol.md). This requires the updated firmware with
+protocol v1; older images cannot answer the recognition request.
 
 <h2>Roadmap</h2>
 
@@ -50,8 +67,11 @@ After the first Nanokey flash, it will be possible to boot to DFU keeping ESC pr
 - [X] Implement OS switch feature (Win/MacOS)
 - [ ] Use the three keys in the top-right corner of the keyboard (now unmapped)
 - [ ] Implement consumer keys
-- [ ] Implement recordable macros
-- [ ] Make the device customizable by a standard user via gui app
+- [x] Turn off key backlighting when USB enumeration is lost
+- [x] Add a local macro library, block editor, M1/M2/M3 assignments and once/loop/continuous playback
+- [x] Add a desktop settings app with automatic USB discovery, brightness preview and save
+- [x] Add per-key background/accent RGB or random colors, multi-selection and flash persistence
+- [ ] Extend the settings app and protocol to additional keyboard parameters
 - [ ] Rewrite the BT module firmware and its protocol
 
 <h2>Contribution Guidelines</h2>

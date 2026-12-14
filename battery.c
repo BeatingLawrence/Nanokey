@@ -2,9 +2,11 @@
 
 #include "bt.h"
 #include "hal.h"
+#include "usb_hid.h"
 
 void _poweroff()
 {
+    usb_hid_shutdown();
     PWR->SCR = PWR_SCR_CWUF;
     PWR->CR1 |= PWR_CR1_LPMS_SHUTDOWN;
     (void)PWR->CR1;
@@ -41,7 +43,7 @@ void checkBattery()
         writePin(LED_BATLOW, blinker++ < 10);
         if (blinker == 20) blinker = 0;
     }
-    else if (readPin(BATPOW))  // battery critical, goto low power to preserve battery
+    else if (!usbVbusPresent())  // battery critical, goto low power to preserve battery
     {
         // enable LEDs hardware shutdown
         writePin(MATRIX_ENA, false);

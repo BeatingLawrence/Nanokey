@@ -1,0 +1,881 @@
+{
+  "version": 1,
+  "model": "K8 Pro ANSI TKL",
+  "units": "u",
+  "unit_pitch_mm": 19.05,
+  "source_photo": "IMG_20261213_185058538.jpg",
+  "draft": true,
+  "notes": "Initial geometry inferred from the top-down photograph and normalized to standard key units. Legends and matrix addresses follow the existing firmware; widths and gaps remain editable.",
+  "keys": [
+    {
+      "id": "esc",
+      "label": "Esc",
+      "row": 0,
+      "column": 0,
+      "x": 0,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f1",
+      "label": "F1",
+      "row": 0,
+      "column": 1,
+      "x": 2,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f2",
+      "label": "F2",
+      "row": 0,
+      "column": 2,
+      "x": 3,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f3",
+      "label": "F3",
+      "row": 0,
+      "column": 3,
+      "x": 4,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f4",
+      "label": "F4",
+      "row": 0,
+      "column": 4,
+      "x": 5,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f5",
+      "label": "F5",
+      "row": 0,
+      "column": 5,
+      "x": 6.5,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f6",
+      "label": "F6",
+      "row": 0,
+      "column": 6,
+      "x": 7.5,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f7",
+      "label": "F7",
+      "row": 0,
+      "column": 7,
+      "x": 8.5,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f8",
+      "label": "F8",
+      "row": 0,
+      "column": 8,
+      "x": 9.5,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f9",
+      "label": "F9",
+      "row": 0,
+      "column": 9,
+      "x": 11,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f10",
+      "label": "F10",
+      "row": 0,
+      "column": 10,
+      "x": 12,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f11",
+      "label": "F11",
+      "row": 0,
+      "column": 11,
+      "x": 13,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f12",
+      "label": "F12",
+      "row": 0,
+      "column": 12,
+      "x": 14,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "m1",
+      "label": "M1",
+      "row": 0,
+      "column": 14,
+      "x": 15.25,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "m2",
+      "label": "M2",
+      "row": 0,
+      "column": 15,
+      "x": 16.25,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "m3",
+      "label": "M3",
+      "row": 0,
+      "column": 16,
+      "x": 17.25,
+      "y": 0,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "grave",
+      "label": "`",
+      "row": 1,
+      "column": 0,
+      "x": 0,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit1",
+      "label": "1",
+      "row": 1,
+      "column": 1,
+      "x": 1,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit2",
+      "label": "2",
+      "row": 1,
+      "column": 2,
+      "x": 2,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit3",
+      "label": "3",
+      "row": 1,
+      "column": 3,
+      "x": 3,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit4",
+      "label": "4",
+      "row": 1,
+      "column": 4,
+      "x": 4,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit5",
+      "label": "5",
+      "row": 1,
+      "column": 5,
+      "x": 5,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit6",
+      "label": "6",
+      "row": 1,
+      "column": 6,
+      "x": 6,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit7",
+      "label": "7",
+      "row": 1,
+      "column": 7,
+      "x": 7,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit8",
+      "label": "8",
+      "row": 1,
+      "column": 8,
+      "x": 8,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit9",
+      "label": "9",
+      "row": 1,
+      "column": 9,
+      "x": 9,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "digit0",
+      "label": "0",
+      "row": 1,
+      "column": 10,
+      "x": 10,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "minus",
+      "label": "-",
+      "row": 1,
+      "column": 11,
+      "x": 11,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "equals",
+      "label": "=",
+      "row": 1,
+      "column": 12,
+      "x": 12,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "backspace",
+      "label": "Backspace",
+      "row": 1,
+      "column": 13,
+      "x": 13,
+      "y": 1.25,
+      "width": 2,
+      "height": 1
+    },
+    {
+      "id": "insert",
+      "label": "Ins",
+      "row": 1,
+      "column": 14,
+      "x": 15.25,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "home",
+      "label": "Home",
+      "row": 1,
+      "column": 15,
+      "x": 16.25,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "page_up",
+      "label": "PgUp",
+      "row": 1,
+      "column": 16,
+      "x": 17.25,
+      "y": 1.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "tab",
+      "label": "Tab",
+      "row": 2,
+      "column": 0,
+      "x": 0,
+      "y": 2.25,
+      "width": 1.5,
+      "height": 1
+    },
+    {
+      "id": "q",
+      "label": "Q",
+      "row": 2,
+      "column": 1,
+      "x": 1.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "w",
+      "label": "W",
+      "row": 2,
+      "column": 2,
+      "x": 2.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "e",
+      "label": "E",
+      "row": 2,
+      "column": 3,
+      "x": 3.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "r",
+      "label": "R",
+      "row": 2,
+      "column": 4,
+      "x": 4.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "t",
+      "label": "T",
+      "row": 2,
+      "column": 5,
+      "x": 5.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "y",
+      "label": "Y",
+      "row": 2,
+      "column": 6,
+      "x": 6.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "u",
+      "label": "U",
+      "row": 2,
+      "column": 7,
+      "x": 7.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "i",
+      "label": "I",
+      "row": 2,
+      "column": 8,
+      "x": 8.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "o",
+      "label": "O",
+      "row": 2,
+      "column": 9,
+      "x": 9.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "p",
+      "label": "P",
+      "row": 2,
+      "column": 10,
+      "x": 10.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "left_bracket",
+      "label": "[",
+      "row": 2,
+      "column": 11,
+      "x": 11.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "right_bracket",
+      "label": "]",
+      "row": 2,
+      "column": 12,
+      "x": 12.5,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "backslash",
+      "label": "\\",
+      "row": 2,
+      "column": 13,
+      "x": 13.5,
+      "y": 2.25,
+      "width": 1.5,
+      "height": 1
+    },
+    {
+      "id": "delete",
+      "label": "Del",
+      "row": 2,
+      "column": 14,
+      "x": 15.25,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "end",
+      "label": "End",
+      "row": 2,
+      "column": 15,
+      "x": 16.25,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "page_down",
+      "label": "PgDn",
+      "row": 2,
+      "column": 16,
+      "x": 17.25,
+      "y": 2.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "caps_lock",
+      "label": "Caps",
+      "row": 3,
+      "column": 0,
+      "x": 0,
+      "y": 3.25,
+      "width": 1.75,
+      "height": 1
+    },
+    {
+      "id": "a",
+      "label": "A",
+      "row": 3,
+      "column": 1,
+      "x": 1.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "s",
+      "label": "S",
+      "row": 3,
+      "column": 2,
+      "x": 2.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "d",
+      "label": "D",
+      "row": 3,
+      "column": 3,
+      "x": 3.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "f",
+      "label": "F",
+      "row": 3,
+      "column": 4,
+      "x": 4.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "g",
+      "label": "G",
+      "row": 3,
+      "column": 5,
+      "x": 5.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "h",
+      "label": "H",
+      "row": 3,
+      "column": 6,
+      "x": 6.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "j",
+      "label": "J",
+      "row": 3,
+      "column": 7,
+      "x": 7.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "k",
+      "label": "K",
+      "row": 3,
+      "column": 8,
+      "x": 8.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "l",
+      "label": "L",
+      "row": 3,
+      "column": 9,
+      "x": 9.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "semicolon",
+      "label": ";",
+      "row": 3,
+      "column": 10,
+      "x": 10.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "quote",
+      "label": "'",
+      "row": 3,
+      "column": 11,
+      "x": 11.75,
+      "y": 3.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "enter",
+      "label": "Enter",
+      "row": 3,
+      "column": 13,
+      "x": 12.75,
+      "y": 3.25,
+      "width": 2.25,
+      "height": 1
+    },
+    {
+      "id": "left_shift",
+      "label": "Shift",
+      "row": 4,
+      "column": 0,
+      "x": 0,
+      "y": 4.25,
+      "width": 2.25,
+      "height": 1
+    },
+    {
+      "id": "z",
+      "label": "Z",
+      "row": 4,
+      "column": 2,
+      "x": 2.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "x",
+      "label": "X",
+      "row": 4,
+      "column": 3,
+      "x": 3.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "c",
+      "label": "C",
+      "row": 4,
+      "column": 4,
+      "x": 4.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "v",
+      "label": "V",
+      "row": 4,
+      "column": 5,
+      "x": 5.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "b",
+      "label": "B",
+      "row": 4,
+      "column": 6,
+      "x": 6.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "n",
+      "label": "N",
+      "row": 4,
+      "column": 7,
+      "x": 7.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "m",
+      "label": "M",
+      "row": 4,
+      "column": 8,
+      "x": 8.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "comma",
+      "label": ",",
+      "row": 4,
+      "column": 9,
+      "x": 9.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "period",
+      "label": ".",
+      "row": 4,
+      "column": 10,
+      "x": 10.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "slash",
+      "label": "/",
+      "row": 4,
+      "column": 11,
+      "x": 11.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "right_shift",
+      "label": "Shift",
+      "row": 4,
+      "column": 13,
+      "x": 12.25,
+      "y": 4.25,
+      "width": 2.75,
+      "height": 1
+    },
+    {
+      "id": "arrow_up",
+      "label": "↑",
+      "row": 4,
+      "column": 15,
+      "x": 16.25,
+      "y": 4.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "left_ctrl",
+      "label": "Ctrl",
+      "row": 5,
+      "column": 0,
+      "x": 0,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "left_meta",
+      "label": "Meta",
+      "row": 5,
+      "column": 1,
+      "x": 1.25,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "left_alt",
+      "label": "Alt",
+      "row": 5,
+      "column": 2,
+      "x": 2.5,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "space",
+      "label": "Space",
+      "row": 5,
+      "column": 6,
+      "x": 3.75,
+      "y": 5.25,
+      "width": 6.25,
+      "height": 1
+    },
+    {
+      "id": "right_alt",
+      "label": "Alt",
+      "row": 5,
+      "column": 10,
+      "x": 10,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "right_meta",
+      "label": "Meta",
+      "row": 5,
+      "column": 11,
+      "x": 11.25,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "fn",
+      "label": "Fn",
+      "row": 5,
+      "column": 12,
+      "x": 12.5,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "right_ctrl",
+      "label": "Ctrl",
+      "row": 5,
+      "column": 13,
+      "x": 13.75,
+      "y": 5.25,
+      "width": 1.25,
+      "height": 1
+    },
+    {
+      "id": "arrow_left",
+      "label": "←",
+      "row": 5,
+      "column": 14,
+      "x": 15.25,
+      "y": 5.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "arrow_down",
+      "label": "↓",
+      "row": 5,
+      "column": 15,
+      "x": 16.25,
+      "y": 5.25,
+      "width": 1,
+      "height": 1
+    },
+    {
+      "id": "arrow_right",
+      "label": "→",
+      "row": 5,
+      "column": 16,
+      "x": 17.25,
+      "y": 5.25,
+      "width": 1,
+      "height": 1
+    }
+  ]
+}

@@ -42,7 +42,9 @@ extern "C"
     bool isESCPressed();
 
     //==========USB=============
-    void usbSendKeys(report_keyboard_t* report);
+    void usbInit(void);
+    bool usbVbusPresent(void);
+    KBLeds usbGetLeds(void);
 
     //==========UART============
 

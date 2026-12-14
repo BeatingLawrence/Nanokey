@@ -1,0 +1,78 @@
+USB HID EP0 compatibility patch v1
+Validated base: STM32L4 HAL 1.13.5, USB FS/PMA (STM32L432xx).
+CMSIS Device STM32L4: 1.7.4; CMSIS itself is not modified.
+Base file SHA256:
+  e18c1fdb82a1c7f7f9ec3d74abe0523f30c299881384b6934cf0e9d59b3682ab  Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal_pcd.h
+  ceee6abd2294cc25ab81805b0fb95a18ac430207287a64e9e26379af0b30d135  Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pcd.c
+
+diff --git a/Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal_pcd.h b/Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal_pcd.h
+index 0f538dc..7062d09 100644
+--- a/Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal_pcd.h
++++ b/Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal_pcd.h
+@@ -29,6 +29,13 @@ extern "C" {
+ 
+ #if defined (USB) || defined (USB_OTG_FS)
+ 
++#if defined (USB)
++/* USB HID EP0 compatibility patch v1, validated against STM32L4 HAL 1.13.5.
++   Keep this declaration with the fixes in stm32l4xx_hal_pcd.c. */
++#define USB_HID_HAL_PCD_EP0_PATCH_VERSION 1U
++void USB_HID_HAL_PCD_EP0_Patch_v1_Required(void);
++#endif
++
+ /** @addtogroup STM32L4xx_HAL_Driver
+   * @{
+   */
+diff --git a/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pcd.c b/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pcd.c
+index fef5e99..7cb2a92 100644
+--- a/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pcd.c
++++ b/Drivers/STM32L4xx_HAL_Driver/Src/stm32l4xx_hal_pcd.c
+@@ -70,6 +70,14 @@
+ 
+ #if defined (USB) || defined (USB_OTG_FS)
+ 
++#if defined (USB)
++/* Link-time compatibility marker, part of the USB HID EP0 patch v1.
++   Restoring an unpatched HAL source must fail the firmware link. */
++void USB_HID_HAL_PCD_EP0_Patch_v1_Required(void)
++{
++}
++#endif
++
+ /* Private types -------------------------------------------------------------*/
+ /* Private variables ---------------------------------------------------------*/
+ /* Private constants ---------------------------------------------------------*/
+@@ -2415,9 +2423,12 @@ static HAL_StatusTypeDef PCD_EP_ISR_Handler(PCD_HandleTypeDef *hpcd)
+       /* Decode and service control endpoint interrupt */
+ 
+       /* DIR bit = origin of the interrupt */
+-      if ((wIstr & USB_ISTR_DIR) == 0U)
++      /* Complete an ACKed IN packet before a simultaneous OUT/SETUP. The
++         application may commit SET_ADDRESS/SET_CONFIGURATION on that ACK. */
++      if (((wIstr & USB_ISTR_DIR) == 0U) ||
++          ((PCD_GET_ENDPOINT(hpcd->Instance, PCD_ENDP0) & USB_EP_CTR_TX) != 0U))
+       {
+-        /* DIR = 0 */
++        /* Service the completed IN packet first. */
+ 
+         /* DIR = 0 => IN  int */
+         /* DIR = 0 implies that (EP_CTR_TX = 1) always */
+@@ -2480,14 +2491,14 @@ static HAL_StatusTypeDef PCD_EP_ISR_Handler(PCD_HandleTypeDef *hpcd)
+                         ep->pmaadress, (uint16_t)ep->xfer_count);
+ 
+             ep->xfer_buff += ep->xfer_count;
++          }
+ 
+-            /* Process Control Data OUT Packet */
++          /* A zero-length status OUT is also a completed control transfer. */
+ #if (USE_HAL_PCD_REGISTER_CALLBACKS == 1U)
+-            hpcd->DataOutStageCallback(hpcd, 0U);
++          hpcd->DataOutStageCallback(hpcd, 0U);
+ #else
+-            HAL_PCD_DataOutStageCallback(hpcd, 0U);
++          HAL_PCD_DataOutStageCallback(hpcd, 0U);
+ #endif /* USE_HAL_PCD_REGISTER_CALLBACKS */
+-          }
+ 
+           wEPVal = (uint16_t)PCD_GET_ENDPOINT(hpcd->Instance, PCD_ENDP0);
+ 

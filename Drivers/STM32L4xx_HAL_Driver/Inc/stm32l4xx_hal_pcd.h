@@ -29,6 +29,13 @@ extern "C" {
 
 #if defined (USB) || defined (USB_OTG_FS)
 
+#if defined (USB)
+/* USB HID EP0 compatibility patch v1, validated against STM32L4 HAL 1.13.5.
+   Keep this declaration with the fixes in stm32l4xx_hal_pcd.c. */
+#define USB_HID_HAL_PCD_EP0_PATCH_VERSION 1U
+void USB_HID_HAL_PCD_EP0_Patch_v1_Required(void);
+#endif
+
 /** @addtogroup STM32L4xx_HAL_Driver
   * @{
   */

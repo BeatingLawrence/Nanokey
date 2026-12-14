@@ -24,9 +24,7 @@
 
 #include "../../firmware.h"
 #include "../../hal.h"
-#include "../../keyboardhid.h"
-#include "usbd_core.h"
-#include "usbd_desc.h"
+
 
 /* USER CODE END Includes */
 
@@ -55,8 +53,7 @@ UART_HandleTypeDef huart2;
 PCD_HandleTypeDef hpcd_USB_FS;
 
 /* USER CODE BEGIN PV */
-extern USBD_DescriptorsTypeDef FS_Desc;
-USBD_HandleTypeDef hUsbDeviceFS;
+
 
 /* USER CODE END PV */
 
@@ -114,15 +111,7 @@ int main(void)
     MX_USART2_UART_Init();
     /* USER CODE BEGIN 2 */
 
-    hUsbDeviceFS.pData = &hpcd_USB_FS;
-    hpcd_USB_FS.pData  = &hUsbDeviceFS;
-
-    // Init USB device
-    if (USBD_Init(&hUsbDeviceFS, &FS_Desc, DEVICE_FS) != USBD_OK) Error_Handler();
-    if (USBD_RegisterClass(&hUsbDeviceFS, &USBD_HID) != USBD_OK) Error_Handler();
-    if (USBD_Start(&hUsbDeviceFS) != USBD_OK) Error_Handler();
-
-    setupInstructions inst = {.i2ch = &hi2c1, .rngh = &hrng, .usbdh = &hUsbDeviceFS, .uarth = &huart2};
+    setupInstructions inst = {.i2ch = &hi2c1, .rngh = &hrng, .pcdh = &hpcd_USB_FS, .uarth = &huart2};
     startup(inst);
 
     /* USER CODE END 2 */
@@ -159,8 +148,9 @@ void SystemClock_Config(void)
     /** Initializes the RCC Oscillators according to the specified parameters
      * in the RCC_OscInitTypeDef structure.
      */
-    RCC_OscInitStruct.OscillatorType      = RCC_OSCILLATORTYPE_MSI;
+    RCC_OscInitStruct.OscillatorType      = RCC_OSCILLATORTYPE_MSI | RCC_OSCILLATORTYPE_HSI48;
     RCC_OscInitStruct.MSIState            = RCC_MSI_ON;
+    RCC_OscInitStruct.HSI48State          = RCC_HSI48_ON;
     RCC_OscInitStruct.MSICalibrationValue = 0;
     RCC_OscInitStruct.MSIClockRange       = RCC_MSIRANGE_6;
     RCC_OscInitStruct.PLL.PLLState        = RCC_PLL_ON;
@@ -201,7 +191,7 @@ void PeriphCommonClock_Config(void)
     /** Initializes the peripherals clock
      */
     PeriphClkInit.PeriphClockSelection    = RCC_PERIPHCLK_USB | RCC_PERIPHCLK_RNG;
-    PeriphClkInit.UsbClockSelection       = RCC_USBCLKSOURCE_PLLSAI1;
+    PeriphClkInit.UsbClockSelection       = RCC_USBCLKSOURCE_HSI48;
     PeriphClkInit.RngClockSelection       = RCC_RNGCLKSOURCE_PLLSAI1;
     PeriphClkInit.PLLSAI1.PLLSAI1Source   = RCC_PLLSOURCE_MSI;
     PeriphClkInit.PLLSAI1.PLLSAI1M        = 1;

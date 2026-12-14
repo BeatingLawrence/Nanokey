@@ -1,16 +1,5 @@
 #include "keymap.h"
 
-void addKeyCode(report_keyboard_t* report, uint8_t kc)
-{
-    // find first available slot
-    for (uint8_t i = 0; i < 6; i++)
-        if (report->std.keys[i] == NOKC)
-        {
-            report->std.keys[i] = kc;
-            return;
-        }
-}
-
 uint8_t keyToBitField(uint16_t kc)
 {
     switch (kc)

@@ -1,12 +1,13 @@
 #include "hal.h"
 
 #include "Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal.h"
-#include "keyboardhid.h"
 #include "stm32l4xx_hal_i2c.h"
 #include "stm32l4xx_hal_pcd.h"
 #include "stm32l4xx_hal_rng.h"
 #include "stm32l4xx_hal_uart.h"
 #include "types.h"
+#include "usb_hid.h"
+#include "usb_hid_stm32_pcd.h"
 
 #define TXRX_BUF_SIZE 128
 
@@ -38,7 +39,8 @@ void deinitHAL()
 {
     HAL_I2C_DeInit(_setup.i2ch);
     HAL_RNG_DeInit(_setup.rngh);
-    HAL_PCD_DeInit((PCD_HandleTypeDef*)(_setup.usbdh->pData));
+    usb_hid_shutdown();
+    HAL_PCD_DeInit(_setup.pcdh);
     HAL_UART_DeInit(_setup.uarth);
 }
 
@@ -195,9 +197,43 @@ bool isESCPressed()
 
 //========================USB===============================
 
-void usbSendKeys(report_keyboard_t* report)
+char nanokey_usb_serial[25];
+
+bool usbVbusPresent(void)
 {
-    USBD_HID_SendReport(_setup.usbdh, (uint8_t*)(&(report->std)), 8);
+    /* K8 Pro PB1: USB_POWER_CONNECTED_LEVEL = 0; syspins inverts this input. */
+    return readPin(USB_POWER_SENSE);
+}
+
+static bool read_usb_vbus(void* user)
+{
+    (void)user;
+    return usbVbusPresent();
+}
+
+void usbInit(void)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    const uint32_t uid[]    = {HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2()};
+    for (unsigned word = 0; word < 3; ++word)
+        for (unsigned nibble = 0; nibble < 8; ++nibble)
+            nanokey_usb_serial[word * 8 + nibble] = hex[(uid[word] >> (28U - nibble * 4U)) & 15U];
+    nanokey_usb_serial[24]  = 0;
+    usb_hid_config_t config = usb_hid_default_config();
+    config.read_vbus        = read_usb_vbus;
+    if (!usb_hid_stm32_pcd_init(_setup.pcdh, &config)) Error_Handler();
+}
+
+KBLeds usbGetLeds(void)
+{
+    uint8_t value   = usb_hid_get_status().leds;
+    KBLeds leds     = {0};
+    leds.numlock    = (value >> 0) & 1U;
+    leds.capslock   = (value >> 1) & 1U;
+    leds.scrolllock = (value >> 2) & 1U;
+    leds.compose    = (value >> 3) & 1U;
+    leds.kana       = (value >> 4) & 1U;
+    return leds;
 }
 
 //========================UART==============================
@@ -293,48 +329,56 @@ void clearBuf()
 
 //==========================================================
 
-#define BOOT_ADDR 0x1FFF0000
-#define MCU_IRQS 70u
+#define BOOT_ADDR 0x1FFF0000U
 
-struct boot_vectable_
+/* No C stack access is allowed after replacing MSP. Arguments arrive in r0/r1. */
+__attribute__((naked, noreturn)) static void enterRomBootloader(uint32_t stack __attribute__((unused)),
+                                                                uint32_t entry __attribute__((unused)))
 {
-    uint32_t Initial_SP;
-    void (*Reset_Handler)(void);
-};
+    __asm volatile(
+        "msr msp, r0\n"
+        "cpsie i\n"
+        "bx r1\n");
+}
 
-#define BOOTVTAB ((struct boot_vectable_*)BOOT_ADDR)
-
-void JumpToBootloader()
+void JumpToBootloader(void)
 {
-    /* Disable all interrupts */
-    __disable_irq();
-
-    // Reset USB
-    USB->CNTR = 0x0003;
-
+    /* Every entry path, including USB management, must blank the backlight. */
+    writePin(MATRIX_ENA, false);
+    writePin(LED_CAPS, false);
+    writePin(LED_BT, false);
+    writePin(LED_BATLOW, false);
+    /* Detach while the time base still runs so the host sees a real disconnect. */
+    usb_hid_shutdown();
+    delayms(20);
     deinitHAL();
 
-    /* Disable Systick timer */
+    /* RCC deinit calls HAL_InitTick(): stop SysTick AFTER it, with timeouts working. */
+    if (HAL_RCC_DeInit() != HAL_OK) Error_Handler();
+    __disable_irq();
     SysTick->CTRL = 0;
+    SysTick->LOAD = 0;
+    SysTick->VAL  = 0;
+    SCB->ICSR     = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
 
-    /* Set the clock to the default state */
-    HAL_RCC_DeInit();
-
-    /* Clear Interrupt Enable Register & Interrupt Pending Register */
-    for (uint8_t i = 0; i < (MCU_IRQS + 31u) / 32; i++)
+    uint32_t banks = (SCnSCB->ICTR & 0x0FU) + 1U;
+    for (uint32_t i = 0; i < banks; ++i)
     {
-        NVIC->ICER[i] = 0xFFFFFFFF;
-        NVIC->ICPR[i] = 0xFFFFFFFF;
+        NVIC->ICER[i] = 0xFFFFFFFFU;
+        NVIC->ICPR[i] = 0xFFFFFFFFU;
     }
 
-    /* Re-enable all interrupts */
-    __enable_irq();
+    __HAL_RCC_SYSCFG_CLK_ENABLE();
+    __HAL_SYSCFG_REMAPMEMORY_SYSTEMFLASH();
+    SCB->VTOR = BOOT_ADDR;
+    __set_CONTROL(0);
+    __set_BASEPRI(0);
+    __set_FAULTMASK(0);
+    __DSB();
+    __ISB();
 
-    // Set the MSP
-    __set_MSP(BOOTVTAB->Initial_SP);
-
-    // Jump to app firmware
-    BOOTVTAB->Reset_Handler();
+    const uint32_t* vectors = (const uint32_t*)BOOT_ADDR;
+    enterRomBootloader(vectors[0], vectors[1]);
 }
 
 //==========================================================
