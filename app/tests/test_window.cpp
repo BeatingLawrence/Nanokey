@@ -4,6 +4,9 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -274,6 +277,260 @@ class WindowTests final : public QObject
         QVERIFY(!save->isEnabled());
         window.saved(true);
         QCOMPARE(status->text(), QStringLiteral("Changes saved"));
+    }
+    void lighting_effects_preserve_mixed_selection_metadata()
+    {
+        MainWindow window(nullptr, libraryPath());
+        DeviceInfo info;
+        info.effectsAvailable = true;
+        info.colors[0].background.flags =
+            (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) | (NK_DIRECTION_LEFT << NK_DIRECTION_SHIFT);
+        info.colors[91].background.flags =
+            (NK_EFFECT_WAVE << NK_EFFECT_SHIFT) | (NK_DIRECTION_DOWN << NK_DIRECTION_SHIFT);
+        info.colors[0].accent.flags  = NK_DIRECTION_UP << NK_DIRECTION_SHIFT;
+        info.colors[91].accent.flags = NK_DIRECTION_LEFT << NK_DIRECTION_SHIFT;
+        window.setDevice(info);
+        window.setConnection(DeviceWorker::Ready, QStringLiteral("Connected"));
+        window.show();
+        auto *preview = window.findChild<KeyboardPreview *>();
+        QTest::mouseClick(preview, Qt::LeftButton, Qt::NoModifier,
+                          preview->keyRect(QStringLiteral("esc")).center().toPoint());
+        QTest::mouseClick(preview, Qt::LeftButton, Qt::ControlModifier,
+                          preview->keyRect(QStringLiteral("space")).center().toPoint());
+        QSignalSpy changed(&window, &MainWindow::keyColorsRequested),
+            saved(&window, &MainWindow::saveRequested);
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *dialog = window.findChild<ColorDialog *>();
+                               dialog->findChild<QColorDialog *>()->setCurrentColor(QColor(12, 34, 56));
+                               dialog->accept();
+                           });
+        window.findChild<QPushButton *>(QStringLiteral("backgroundButton"))->click();
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(qvariant_cast<nk_color_t>(changed[0][2]).flags, info.colors[0].background.flags);
+        QCOMPARE(qvariant_cast<nk_color_t>(changed[1][2]).flags, info.colors[91].background.flags);
+        QTimer::singleShot(
+            0, &window,
+            [&]
+            {
+                auto *dialog = window.findChild<ColorDialog *>();
+                dialog->findChild<QCheckBox *>(QStringLiteral("dynamicRainbow"))->setChecked(true);
+                auto *direction = dialog->findChild<QComboBox *>(QStringLiteral("backgroundDirection"));
+                direction->setCurrentIndex(NK_DIRECTION_UP);
+                dialog->accept();
+            });
+        window.findChild<QPushButton *>(QStringLiteral("backgroundButton"))->click();
+        QCOMPARE(changed.count(), 4);
+        for (int i = 2; i < 4; ++i)
+        {
+            auto color = qvariant_cast<nk_color_t>(changed[i][2]);
+            QCOMPARE(color.flags & NK_COLOR_SOURCE_MASK, int(NK_COLOR_RAINBOW));
+            QCOMPARE((color.flags & NK_DIRECTION_MASK) >> NK_DIRECTION_SHIFT, int(NK_DIRECTION_UP));
+            QVERIFY(color.r == 12 && color.g == 34 && color.b == 56);
+        }
+        auto *effectButton = window.findChild<QPushButton *>(QStringLiteral("effectButton"));
+        QVERIFY(effectButton->isEnabled());
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *dialog = window.findChild<QDialog *>(QStringLiteral("keyEffectDialog"));
+                               auto *effect = dialog->findChild<QComboBox *>(QStringLiteral("keyEffect"));
+                               QCOMPARE(effect->currentData().toInt(), -1);  // Mixed effects are explicit.
+                               effect->setCurrentIndex(effect->findData(NK_EFFECT_SNIPER));
+                               dialog->accept();
+                           });
+        effectButton->click();
+        QCOMPARE(changed.count(), 5);  // Equal resulting flags are grouped into one update.
+        QCOMPARE(qvariant_cast<QVector<int>>(changed[4][0]), QVector<int>({0, 91}));
+        auto background = qvariant_cast<nk_color_t>(changed[4][2]);
+        QCOMPARE(background.flags, uint8_t(NK_COLOR_RAINBOW | (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) |
+                                           (NK_DIRECTION_UP << NK_DIRECTION_SHIFT)));
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *dialog = window.findChild<ColorDialog *>();
+                               QVERIFY(!dialog->findChild<QCheckBox *>(QStringLiteral("rainbowColor")));
+                               dialog->findChild<QColorDialog *>()->setCurrentColor(QColor(20, 30, 40));
+                               dialog->accept();
+                           });
+        window.findChild<QPushButton *>(QStringLiteral("accentButton"))->click();
+        QCOMPARE(changed.count(), 7);
+        QCOMPARE(qvariant_cast<nk_color_t>(changed[5][2]).flags, info.colors[0].accent.flags);
+        QCOMPARE(qvariant_cast<nk_color_t>(changed[6][2]).flags, info.colors[91].accent.flags);
+        QCOMPARE(saved.count(), 0);  // Effects are RAM previews until explicit Save.
+    }
+    void rainbow_background_modes_and_interval()
+    {
+        MainWindow window(nullptr, libraryPath());
+        DeviceInfo info;
+        info.effectsAvailable        = true;
+        info.staticIntervalAvailable = true;
+        info.colors[0].background    = {NK_EFFECT_SNIPER << NK_EFFECT_SHIFT, 12, 34, 56};
+        window.setDevice(info);
+        window.setConnection(DeviceWorker::Ready, QString());
+        window.show();
+        auto *preview = window.findChild<KeyboardPreview *>();
+        QTest::mouseClick(preview, Qt::LeftButton, Qt::NoModifier,
+                          preview->keyRect(QStringLiteral("esc")).center().toPoint());
+        QSignalSpy changed(&window, &MainWindow::keyColorsRequested),
+            intervals(&window, &MainWindow::staticIntervalRequested);
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *d       = window.findChild<ColorDialog *>();
+                               auto *picker  = d->findChild<QColorDialog *>();
+                               auto *fixed   = d->findChild<QCheckBox *>(QStringLiteral("staticRainbow"));
+                               auto *dynamic = d->findChild<QCheckBox *>(QStringLiteral("dynamicRainbow"));
+                               QVERIFY(!d->findChild<QSlider *>(QStringLiteral("staticInterval")));
+                               auto *direction =
+                                   d->findChild<QComboBox *>(QStringLiteral("backgroundDirection"));
+                               QVERIFY(fixed && dynamic && picker->isEnabled());
+                               QCOMPARE(picker->currentColor(), QColor(12, 34, 56));
+                               QVERIFY(!direction->isEnabled());
+                               fixed->setChecked(true);
+                               QVERIFY(!picker->isEnabled() && !dynamic->isChecked());
+                               dynamic->setChecked(true);
+                               QVERIFY(!fixed->isChecked() && !picker->isEnabled() && direction->isEnabled());
+                               dynamic->setChecked(false);
+                               QVERIFY(picker->isEnabled());
+                               fixed->setChecked(true);
+                               QVERIFY(!dynamic->isChecked());
+                               d->accept();
+                           });
+        window.findChild<QPushButton *>(QStringLiteral("backgroundButton"))->click();
+        QCOMPARE(intervals.count(), 0);
+        auto *time = window.findChild<QSlider *>(QStringLiteral("staticInterval"));
+        QVERIFY(time && time->isEnabled());
+        QCOMPARE(time->parentWidget()->objectName(), QStringLiteral("brightnessCard"));
+        QCOMPARE(time->minimum(), 0);
+        QCOMPARE(time->maximum(), 60);
+        time->setValue(5);
+        QCOMPARE(intervals.count(), 1);
+        QCOMPARE(intervals.front().front().toInt(), 5);
+        window.setStaticInterval(0);
+        QCOMPARE(intervals.count(), 1);
+        QCOMPARE(window.findChild<QLabel *>(QStringLiteral("staticIntervalValue"))->text(),
+                 QStringLiteral("Off"));
+        window.setStaticInterval(5);
+        auto c = qvariant_cast<nk_color_t>(changed.back()[2]);
+        QCOMPARE(c.flags, uint8_t(NK_COLOR_RANDOM | (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT)));
+        QTimer::singleShot(
+            0, &window,
+            [&]
+            {
+                auto *d = window.findChild<QDialog *>(QStringLiteral("keyEffectDialog"));
+                QVERIFY(!d->findChild<QCheckBox *>(QStringLiteral("rainbowBackground")));
+                QVERIFY(!d->findChild<QComboBox *>(QStringLiteral("effectDirection"))->isEnabled());
+                d->reject();
+            });
+        window.findChild<QPushButton *>(QStringLiteral("effectButton"))->click();
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *d = window.findChild<ColorDialog *>();
+                               d->findChild<QCheckBox *>(QStringLiteral("dynamicRainbow"))->setChecked(true);
+                               d->findChild<QComboBox *>(QStringLiteral("backgroundDirection"))
+                                   ->setCurrentIndex(NK_DIRECTION_UP);
+                               d->accept();
+                           });
+        window.findChild<QPushButton *>(QStringLiteral("backgroundButton"))->click();
+        c = qvariant_cast<nk_color_t>(changed.back()[2]);
+        QVERIFY(c.flags & NK_COLOR_RAINBOW);
+        QVERIFY(!(c.flags & NK_COLOR_RANDOM));
+        QCOMPARE((c.flags & NK_DIRECTION_MASK) >> NK_DIRECTION_SHIFT, int(NK_DIRECTION_UP));
+        QCOMPARE(intervals.count(), 1);
+        QTimer::singleShot(0, &window,
+                           [&]
+                           {
+                               auto *d = window.findChild<ColorDialog *>();
+                               d->findChild<QCheckBox *>(QStringLiteral("dynamicRainbow"))->setChecked(false);
+                               QVERIFY(d->findChild<QColorDialog *>()->isEnabled());
+                               d->findChild<QColorDialog *>()->setCurrentColor(QColor(20, 30, 40));
+                               d->accept();
+                           });
+        window.findChild<QPushButton *>(QStringLiteral("backgroundButton"))->click();
+        c = qvariant_cast<nk_color_t>(changed.back()[2]);
+        QCOMPARE(c.flags,
+                 uint8_t((NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) | (NK_DIRECTION_UP << NK_DIRECTION_SHIFT)));
+        QCOMPARE(c.r, 20);
+    }
+    void two_speed_controls_preview_and_explicit_save()
+    {
+        MainWindow window(nullptr, libraryPath());
+        auto *common = window.findChild<QSlider *>(QStringLiteral("generatorSpeed"));
+        auto *sniper = window.findChild<QSlider *>(QStringLiteral("sniperSpeed"));
+        auto *save   = window.findChild<QPushButton *>(QStringLiteral("saveButton"));
+        auto *status = window.findChild<QLabel *>(QStringLiteral("saveStatus"));
+        QVERIFY(common && sniper && !common->isEnabled() && !sniper->isEnabled());
+        DeviceInfo info;
+        info.speedsAvailable = true;
+        info.speeds          = {1, 5};
+        info.savedSpeeds     = info.speeds;
+        QSignalSpy changes(&window, &MainWindow::speedRequested), saves(&window, &MainWindow::saveRequested);
+        window.setDevice(info);
+        window.setConnection(DeviceWorker::Ready, QString());
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(common->value(), 1);
+        QCOMPARE(sniper->value(), 5);
+        QCOMPARE(common->minimum(), 0);
+        QCOMPARE(common->maximum(), 6);
+        QVERIFY(common->isEnabled() && sniper->isEnabled() && !save->isEnabled());
+        common->setValue(6);
+        sniper->setValue(0);
+        QCOMPARE(changes.count(), 2);
+        QCOMPARE(changes[0][0].toInt(), int(NK_SPEED_GENERATORS));
+        QCOMPARE(changes[1][0].toInt(), int(NK_SPEED_SNIPER));
+        QCOMPARE(status->text(), QStringLiteral("Unsaved changes"));
+        QVERIFY(save->isEnabled());
+        window.setSettings(2, 2);
+        QVERIFY(save->isEnabled());
+        save->click();
+        QCOMPARE(saves.count(), 1);
+        QVERIFY(!common->isEnabled() && !sniper->isEnabled());
+        window.saved(true);
+        QVERIFY(!save->isEnabled() && common->isEnabled() && sniper->isEnabled());
+        window.setSpeeds(4, 2);
+        QCOMPARE(changes.count(), 2);
+        window.setConnection(DeviceWorker::Searching, QString());
+        QVERIFY(!common->isEnabled() && !sniper->isEnabled());
+        info.speedsAvailable = false;
+        window.setDevice(info);
+        window.setConnection(DeviceWorker::Ready, QString());
+        QVERIFY(!common->isEnabled() && !sniper->isEnabled());
+    }
+    void wave_delay_slider_and_compact_values()
+    {
+        MainWindow window(nullptr, libraryPath());
+        auto *delay = window.findChild<QSlider *>(QStringLiteral("waveDelay"));
+        QVERIFY(delay && !delay->isEnabled());
+        QCOMPARE(delay->minimum(), 0);
+        QCOMPARE(delay->maximum(), 10);
+        DeviceInfo info;
+        info.waveDelayAvailable = true;
+        info.waveDelay = info.savedWaveDelay = 3;
+        QSignalSpy changes(&window, &MainWindow::waveDelayRequested);
+        window.setDevice(info);
+        window.setConnection(DeviceWorker::Ready, QString());
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(delay->value(), 3);
+        QVERIFY(delay->isEnabled());
+        auto *value = window.findChild<QLabel *>(QStringLiteral("waveDelayValue"));
+        QCOMPARE(value->text(), QStringLiteral("3 s"));
+        delay->setValue(10);
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(changes.front().front().toInt(), 10);
+        QVERIFY(window.findChild<QPushButton *>(QStringLiteral("saveButton"))->isEnabled());
+        window.setWaveDelay(0);
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(value->text(), QStringLiteral("0 s"));
+        window.setConnection(DeviceWorker::Searching, QString());
+        QVERIFY(!delay->isEnabled());
+        window.show();
+        QApplication::processEvents();
+        for (const auto &name :
+             {"brightnessSliderValue", "generatorSpeedValue", "sniperSpeedValue", "waveDelayValue"})
+            QCOMPARE(window.findChild<QLabel *>(QString::fromLatin1(name))->font().pixelSize(), 15);
     }
     void global_save_reset_and_dfu_controls()
     {
@@ -606,6 +863,76 @@ class WindowTests final : public QObject
         QCOMPARE(restored.entries.front().steps[0].time_ms, 1);
         QCOMPARE(restored.entries.front().steps[1].time_ms, 1);
         QCOMPARE(restored.entries.front().steps[2].time_ms, 2);
+    }
+    void old_local_macro_library_migrates_without_losing_definitions()
+    {
+        QString path = libraryPath(), issue;
+        MacroLibrary library(path);
+        nk_macro_t m{};
+        m.id = 73;
+        memcpy(m.name, "Keep me", 7);
+        m.mode     = NK_MACRO_LOOP;
+        m.count    = 1;
+        m.steps[0] = {NK_MACRO_PRESS, 0xe0, 0};
+        library.entries.push_back(m);
+        library.assignments.insert("old-board", {73, 0, 0});
+        QVERIFY(library.save(&issue));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        root["version"] = 1;
+        root["devices"] = QJsonObject{{"old-board", QJsonArray{73, 0, 0}}};
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(QJsonDocument(root).toJson());
+        file.close();
+        MacroLibrary migrated(path);
+        QVERIFY(migrated.load(&issue));
+        QCOMPARE(migrated.entries.size(), 1);
+        QCOMPARE(migrated.assignments["old-board"].size(), int(NK_MACRO_SLOTS));
+        QCOMPARE(migrated.assigned("old-board")[0].id, 73U);
+        for (unsigned i = 3; i < NK_MACRO_SLOTS; ++i) QCOMPARE(migrated.assigned("old-board")[i].id, 0U);
+        QVERIFY(migrated.save(&issue));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto saved = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(saved["version"].toInt(), 2);
+        QCOMPARE(saved["macros"], root["macros"]);
+        QCOMPARE(saved["devices"].toObject()["old-board"].toArray().size(), int(NK_MACRO_SLOTS));
+    }
+    void multimedia_editor_and_extended_assignments()
+    {
+        QString path = libraryPath(), issue;
+        MacroLibrary library(path);
+        nk_macro_t macro{};
+        macro.id       = 42;
+        macro.mode     = NK_MACRO_ONCE;
+        macro.count    = 2;
+        macro.steps[0] = {NK_MACRO_PRESS, 4, 0};
+        macro.steps[1] = {NK_MACRO_RELEASE, 4, 0};
+        library.entries.push_back(macro);
+        QVERIFY(library.save(&issue));
+        MacroPanel panel(nullptr, path);
+        panel.setDevice("media-board", emptyMacros(), true);
+        panel.findChild<MacroList *>()->setCurrentRow(0);
+        auto *trigger = panel.findChild<QComboBox *>(QStringLiteral("macroTrigger"));
+        QCOMPARE(trigger->count(), 10);
+        QCOMPARE(trigger->itemText(trigger->findData(NK_MACRO_FN_M1)), QStringLiteral("Fn + M1"));
+        trigger->setCurrentIndex(trigger->findData(NK_MACRO_SHIFT_M3));
+        auto *blocks = panel.findChild<MacroBlocks *>();
+        auto *key    = qobject_cast<QComboBox *>(blocks->cellWidget(0, 1));
+        QCOMPARE(key->itemText(key->findData(0x74)), QStringLiteral("Execute"));
+        QCOMPARE(key->itemText(key->findData(0x100 | NK_MEDIA_MUTE)), QStringLiteral("Media: Mute"));
+        key->setCurrentIndex(key->findData(0x100 | NK_MEDIA_VOLUME_UP));
+        key = qobject_cast<QComboBox *>(blocks->cellWidget(1, 1));
+        key->setCurrentIndex(key->findData(0x100 | NK_MEDIA_VOLUME_UP));
+        auto assigned = panel.assignedMacros();
+        QCOMPARE(assigned[8].id, 42U);
+        QCOMPARE(assigned[8].steps[0].action, uint8_t(NK_MACRO_CONSUMER_PRESS));
+        QCOMPARE(assigned[8].steps[1].action, uint8_t(NK_MACRO_CONSUMER_RELEASE));
+        QVERIFY(panel.validAssignments());
+        MacroLibrary restored(path);
+        QVERIFY(restored.load(&issue));
+        QCOMPARE(restored.assigned("media-board")[8].steps[0].key, uint8_t(NK_MEDIA_VOLUME_UP));
     }
     void corrupt_macro_library_is_not_overwritten()
     {

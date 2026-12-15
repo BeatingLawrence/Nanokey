@@ -42,8 +42,8 @@ bool MacroLibrary::load(QString *error)
     };
     if (parse.error || !doc.isObject()) return fail();
     auto root = doc.object();
-    if (root.value("version").toInt() != 1 || !root.value("macros").isArray() ||
-        !root.value("devices").isObject())
+    if ((root.value("version").toInt() != 1 && root.value("version").toInt() != 2) ||
+        !root.value("macros").isArray() || !root.value("devices").isObject())
         return fail();
     QVector<nk_macro_t> loaded;
     QSet<quint32> ids;
@@ -70,9 +70,9 @@ bool MacroLibrary::load(QString *error)
         {
             if (!blocks[i].isObject()) return fail();
             auto block = blocks[i].toObject();
-            if (!integer(block.value("action"), NK_MACRO_WAIT, &n)) return fail();
+            if (!integer(block.value("action"), NK_MACRO_CONSUMER_RELEASE, &n)) return fail();
             m.steps[i].action = n;
-            if (!integer(block.value("key"), 0xe7, &n)) return fail();
+            if (!integer(block.value("key"), 0xff, &n)) return fail();
             m.steps[i].key = n;
             if (!integer(block.value("time"), 65535, &n)) return fail();
             m.steps[i].time_ms = n;
@@ -91,7 +91,9 @@ bool MacroLibrary::load(QString *error)
     for (auto it = devices.begin(); it != devices.end(); ++it)
     {
         auto a = it.value().toArray();
-        if (!it.value().isArray() || a.size() != NK_MACRO_SLOTS) return fail();
+        if (!it.value().isArray() || (a.size() != NK_MACRO_SLOTS && !(root.value("version").toInt() == 1 &&
+                                                                      a.size() == NK_MACRO_LEGACY_SLOTS)))
+            return fail();
         QVector<quint32> map;
         QSet<quint32> used;
         for (auto v : a)
@@ -102,6 +104,7 @@ bool MacroLibrary::load(QString *error)
             map.push_back(id);
             if (id) used.insert(id);
         }
+        map.resize(NK_MACRO_SLOTS);
         mappings.insert(it.key(), map);
     }
     entries     = loaded;
@@ -128,7 +131,7 @@ bool MacroLibrary::save(QString *error) const
     for (auto it = assignments.begin(); it != assignments.end(); ++it)
     {
         QJsonArray a;
-        for (auto id : it.value()) a.append(double(id));
+        for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i) a.append(double(it.value().value(i)));
         devices.insert(it.key(), a);
     }
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
@@ -137,7 +140,7 @@ bool MacroLibrary::save(QString *error) const
         return false;
     }
     QSaveFile file(path);
-    auto data = QJsonDocument(QJsonObject{{"version", 1}, {"macros", macros}, {"devices", devices}}).toJson();
+    auto data = QJsonDocument(QJsonObject{{"version", 2}, {"macros", macros}, {"devices", devices}}).toJson();
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
     {
         *error = file.errorString();
@@ -165,7 +168,7 @@ bool MacroLibrary::importDevice(const QString &serial, const MacroSet &saved, QS
     {
         QVector<quint32> map(NK_MACRO_SLOTS);
         for (const auto &m : saved)
-            if (m.id && m.trigger >= 1 && m.trigger <= 3) map[m.trigger - 1] = m.id;
+            if (m.id && m.trigger >= 1 && m.trigger <= NK_MACRO_SLOTS) map[m.trigger - 1] = m.id;
         assignments.insert(serial, map);
         changed = true;
     }
@@ -177,7 +180,7 @@ MacroSet MacroLibrary::assigned(const QString &serial) const
     auto mapping    = assignments.value(serial, QVector<quint32>(NK_MACRO_SLOTS));
     for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i)
         for (const auto &m : entries)
-            if (mapping[i] && m.id == mapping[i])
+            if (mapping.value(i) && m.id == mapping.value(i))
             {
                 result[i]         = m;
                 result[i].trigger = i + 1;

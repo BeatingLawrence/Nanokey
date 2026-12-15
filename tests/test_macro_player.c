@@ -5,12 +5,14 @@
 #include "macro_player.h"
 static bool available = true;
 static unsigned count;
+static uint16_t consumers[100];
 static usb_hid_nkro_report_t reports[100];
-static bool send(void *user, const usb_hid_nkro_report_t *keys)
+static bool send(void *user, const usb_hid_nkro_report_t *keys, uint16_t consumer)
 {
     (void)user;
     if (!available) return false;
     assert(count < 100);
+    consumers[count] = consumer;
     reports[count++] = *keys;
     return true;
 }
@@ -149,11 +151,68 @@ static void ctrl_a_chord_with_explicit_waits(void)
     tick(&p, macros, 0, 204, true, true);
     assert(count == 4 && !pressed(3, 0xe0) && !pressed(3, 4));
 }
+static void extended_triggers_and_consumer_cleanup(void)
+{
+    nk_macro_triggers_t triggers = {0};
+    for (unsigned group = 0; group < 3; ++group)
+        for (unsigned key = 0; key < 3; ++key)
+        {
+            unsigned expected = 1U << (group * 3 + key);
+            assert(nk_macro_triggers_update(&triggers, 1U << key, group == 1, group == 2) == expected);
+            /* Modifier changes on a held M key do not trigger another binding. */
+            assert(nk_macro_triggers_update(&triggers, 1U << key, group != 1, group != 2) == expected);
+            assert(!nk_macro_triggers_update(&triggers, 0, true, true));
+        }
+    assert(nk_macro_triggers_update(&triggers, 7, true, true) == 0x38); /* Fn wins over Shift. */
+    nk_macro_t macros[NK_MACRO_SLOTS] = {0};
+    nk_macro_t *m                     = &macros[8];
+    *m                                = sample(NK_MACRO_SHIFT_M3, NK_MACRO_ONCE);
+    m->steps[1]                       = (nk_macro_step_t){NK_MACRO_CONSUMER_PRESS, NK_MEDIA_VOLUME_UP, 0};
+    m->steps[2]                       = (nk_macro_step_t){NK_MACRO_WAIT, 0, 1000};
+    m->count                          = 3;
+    nk_macro_player_t p;
+    nk_macro_player_init(&p);
+    count     = 0;
+    available = true;
+    tick(&p, macros, 1U << 8, 0, true, true);
+    tick(&p, macros, 1U << 8, 1, true, true);
+    assert(count == 1 && pressed(0, 4) && !consumers[0]);
+    available = false;
+    tick(&p, macros, 1U << 8, 2, true, true);
+    assert(count == 1 && p.index == 1 && !p.consumer);
+    available = true;
+    tick(&p, macros, 1U << 8, 3, true, true);
+    assert(count == 2 && pressed(1, 4) && consumers[1] == NK_MEDIA_VOLUME_UP);
+    tick(&p, macros, 1U << 8, 4, true, true);
+    tick(&p, macros, 0, 5, false, false); /* Disconnect waits for transport readiness. */
+    assert(p.consumer && count == 2);
+    tick(&p, macros, 0, 6, false, true);
+    assert(count == 3 && !pressed(2, 4) && consumers[2] == NK_MEDIA_VOLUME_UP && p.boundary);
+    available = false;
+    tick(&p, macros, 0, 7, false, true);
+    assert(count == 3 && p.consumer == NK_MEDIA_VOLUME_UP);
+    available = true;
+    tick(&p, macros, 0, 8, false, true);
+    assert(count == 4 && !consumers[3] && !p.consumer && p.active < 0);
+    /* Explicit consumer release is distinct from Right Alt (keyboard usage E2). */
+    m->count    = 3;
+    m->steps[0] = (nk_macro_step_t){NK_MACRO_CONSUMER_PRESS, NK_MEDIA_MUTE, 0};
+    m->steps[1] = (nk_macro_step_t){NK_MACRO_CONSUMER_RELEASE, NK_MEDIA_MUTE, 0};
+    m->steps[2] = (nk_macro_step_t){NK_MACRO_PRESS, 0xe2, 0};
+    assert(nk_macros_valid(macros));
+    nk_macro_player_init(&p);
+    count = 0;
+    for (unsigned t = 0; t < 4; ++t) tick(&p, macros, 1U << 8, t, true, true);
+    assert(count == 3 && consumers[0] == NK_MEDIA_MUTE && !consumers[1] && pressed(2, 0xe2));
+    m->steps[0].key = 0xe3;
+    assert(!nk_macros_valid(macros));
+}
 int main(void)
 {
     once_timing_backpressure_and_cleanup();
     modes_replacement_and_disconnect();
     wraparound_and_modifiers();
     ctrl_a_chord_with_explicit_waits();
+    extended_triggers_and_consumer_cleanup();
     puts("Macro timing, backpressure, modes, trigger replacement, modifiers and releases passed");
 }

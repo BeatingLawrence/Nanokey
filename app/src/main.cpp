@@ -18,7 +18,7 @@ int main(int argc, char **argv)
     app.setFont(QFontDatabase::systemFont(QFontDatabase::GeneralFont));
 #endif
     QCoreApplication::setApplicationName(QStringLiteral("NanoKey Control"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.4.2"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.9.0"));
     QCoreApplication::setOrganizationName(QStringLiteral("NanoKey"));
     QCommandLineParser parser;
     parser.addHelpOption();
@@ -53,12 +53,18 @@ int main(int argc, char **argv)
     QObject::connect(worker, &DeviceWorker::recognized, &window, &MainWindow::setDevice);
     QObject::connect(worker, &DeviceWorker::settingsChanged, &window, &MainWindow::setSettings);
     QObject::connect(worker, &DeviceWorker::keyboardModeChanged, &window, &MainWindow::setKeyboardMode);
+    QObject::connect(worker, &DeviceWorker::waveDelayRestored, &window, &MainWindow::setWaveDelay);
+    QObject::connect(worker, &DeviceWorker::staticIntervalRestored, &window, &MainWindow::setStaticInterval);
+    QObject::connect(worker, &DeviceWorker::speedsRestored, &window, &MainWindow::setSpeeds);
     QObject::connect(worker, &DeviceWorker::colorsChanged, &window, &MainWindow::setColors);
     QObject::connect(worker, &DeviceWorker::operationFailed, &window, &MainWindow::showError);
     QObject::connect(worker, &DeviceWorker::saveFinished, &window, &MainWindow::saved);
     QObject::connect(worker, &DeviceWorker::dfuFinished, &window, &MainWindow::dfuFinished);
     QObject::connect(&window, &MainWindow::resetColorsRequested, worker, &DeviceWorker::resetColors);
     QObject::connect(&window, &MainWindow::dfuRequested, worker, &DeviceWorker::enterDfu);
+    QObject::connect(&window, &MainWindow::waveDelayRequested, worker, &DeviceWorker::setWaveDelay);
+    QObject::connect(&window, &MainWindow::staticIntervalRequested, worker, &DeviceWorker::setStaticInterval);
+    QObject::connect(&window, &MainWindow::speedRequested, worker, &DeviceWorker::setSpeed);
     QObject::connect(&window, &MainWindow::brightnessRequested, worker, &DeviceWorker::setBrightness);
     QObject::connect(&window, &MainWindow::macrosRequested, worker, &DeviceWorker::setMacros);
     QObject::connect(&window, &MainWindow::saveRequested, worker, &DeviceWorker::saveSettings);

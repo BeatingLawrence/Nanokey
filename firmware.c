@@ -1,6 +1,5 @@
 #include "firmware.h"
 
-#include <math.h>
 #include <string.h>
 
 #include "Core/Inc/main.h"
@@ -22,10 +21,14 @@
 bool btMode                    = false;
 BluetoothDeviceStatus btstatus = BDS_Disconnected;
 
-uint8_t animation[MATRIX_H][MATRIX_W];
+static uint32_t lastLightingFrame;
+static bool wasBacklightEnabled;
+static nk_rgb_t lightingFrame[NK_KEY_COUNT];
 static nk_settings_t settings;
 static nk_lighting_t lighting;
 static nk_macro_player_t macroPlayer;
+static nk_macro_triggers_t macroTriggers;
+static uint16_t btConsumer;
 uint8_t brightness = 255;
 
 uint8_t map(uint8_t val, uint8_t min, uint8_t max, uint8_t newmin, uint8_t newmax)
@@ -200,16 +203,6 @@ void onceShortcuts(KBShortcut sh)
     }
 }
 
-void decrement(uint8_t *val)
-{
-    uint8_t step = ceil(((float)256 - (float)*val) / 15.0f);
-
-    if (*val >= step)
-        (*val) -= step;
-    else
-        *val = 0;
-}
-
 bool isBluetoothIndicator(uint8_t i, uint8_t j)
 {
     if (i != 1) return false;
@@ -235,9 +228,6 @@ void startup(setupInstructions setup)
 
     // check DFU mode
     if (isESCPressed()) JumpToBootloader();
-
-    for (int i = 0; i < MATRIX_H; i++)
-        for (int j = 0; j < MATRIX_W; j++) animation[i][j] = 0;
 
     nk_configuration_t initial;
     settings_storage_load(&initial);
@@ -268,7 +258,7 @@ static usb_hid_nkro_report_t mergeMacro(const usb_hid_nkro_report_t *physical,
     for (unsigned i = 0; i < sizeof out.keys; ++i) out.keys[i] |= macro->keys[i];
     return out;
 }
-static bool sendMacro(void *user, const usb_hid_nkro_report_t *keys)
+static bool sendMacro(void *user, const usb_hid_nkro_report_t *keys, uint16_t consumer)
 {
     macro_output_t *context        = user;
     usb_hid_nkro_report_t combined = mergeMacro(&context->physical, keys);
@@ -279,10 +269,15 @@ static bool sendMacro(void *user, const usb_hid_nkro_report_t *keys)
         keyboard_to_boot(&combined, &boot);
         memcpy(&report.std, &boot, sizeof boot);
         btSendKeys(&report);
+        if (btConsumer != consumer)
+        {
+            btSendConsumer(consumer);
+            btConsumer = consumer;
+        }
         context->sent = true;
         return true;
     }
-    return usb_keyboard_try_update(&combined, true);
+    return usb_keyboard_try_update(&combined, true) && usb_consumer_try_update(consumer, true);
 }
 
 void loop()
@@ -306,6 +301,8 @@ void loop()
     {
         report_keyboard_t released = {0};
         btSendKeys(&released);
+        btSendConsumer(0);
+        btConsumer = 0;
     }
     btMode = nextBtMode;
 
@@ -333,31 +330,40 @@ void loop()
     onceShortcuts(shcut);
 
     usb_hid_status_t usbStatus = usb_hid_get_status();
-    bool macroEnabled = !fnkey && (btMode ? btstatus == BDS_Connected
-                                          : usbStatus.state == USB_HID_CONFIGURED && !usbStatus.suspended &&
-                                                !usbStatus.transport_fault && !usbStatus.keyboard_switching);
+    bool macroEnabled          = (btMode ? btstatus == BDS_Connected
+                                         : usbStatus.state == USB_HID_CONFIGURED && !usbStatus.suspended &&
+                                               !usbStatus.transport_fault && !usbStatus.keyboard_switching);
     bool canStep =
-        btMode ? btstatus == BDS_Connected
-               : usbStatus.state == USB_HID_CONFIGURED && !usbStatus.suspended &&
-                     !usbStatus.transport_fault && !usbStatus.keyboard_switching &&
-                     (usbStatus.keyboard_mode == USB_HID_KEYBOARD_NKRO ? usbStatus.nkro_pending == 0
-                                                                       : usbStatus.keyboard_pending == 0);
+        btMode
+            ? btstatus == BDS_Connected
+            : usbStatus.state == USB_HID_CONFIGURED && !usbStatus.suspended && !usbStatus.transport_fault &&
+                  !usbStatus.keyboard_switching && !usbStatus.consumer_pending &&
+                  (usbStatus.keyboard_mode == USB_HID_KEYBOARD_NKRO ? usbStatus.nkro_pending == 0
+                                                                    : usbStatus.keyboard_pending == 0);
     static uint32_t macroSession = UINT32_MAX;
     static bool macroBluetooth;
     if (macroSession != usbStatus.session || macroBluetooth != btMode) macroEnabled = false;
-    macroSession               = usbStatus.session;
-    macroBluetooth             = btMode;
-    uint8_t triggers           = (uint8_t)((km.row[0] >> 14) & 7U);
+    macroSession      = usbStatus.session;
+    macroBluetooth    = btMode;
+    uint16_t triggers = nk_macro_triggers_update(&macroTriggers, (uint8_t)((km.row[0] >> 14) & 7U), fnkey,
+                                                 (usbReport.modifiers & 0x22U) != 0);
     macro_output_t macroOutput = {.physical = usbReport, .bluetooth = btMode, .sent = false};
     if (fnkey) memset(&macroOutput.physical, 0, sizeof macroOutput.physical);
+    /* Lost/suppressed sessions invalidate macro ownership immediately. The
+     * ordinary output helpers retry neutral state, never replay old presses. */
+    if (!macroEnabled) nk_macro_player_init(&macroPlayer);
     nk_macro_player_tick(&macroPlayer, settings.current.macros, settings.macro_revision, triggers, timeTick,
                          macroEnabled, canStep, sendMacro, &macroOutput);
-    usbReport = mergeMacro(&usbReport, &macroPlayer.keys);
+    if (fnkey) memset(&usbReport, 0, sizeof usbReport);
+    bool macroVisible                   = macroEnabled;
+    usb_hid_nkro_report_t releasedMacro = {0};
+    usbReport = mergeMacro(&usbReport, macroVisible ? &macroPlayer.keys : &releasedMacro);
     keyboard_to_boot(&usbReport, &bluetoothReport);
     memcpy(&kbReport.std, &bluetoothReport, sizeof bluetoothReport);
 
-    /* Always update the USB caller state: Fn/BT suppressions send release. */
-    usb_keyboard_update(&usbReport, !btMode && !fnkey);
+    /* Fn suppresses physical keys, while Fn-triggered macros remain active. */
+    usb_keyboard_update(&usbReport, !btMode);
+    usb_consumer_update(macroVisible ? macroPlayer.consumer : 0, !btMode);
 
     if (btMode)
     {
@@ -369,6 +375,11 @@ void loop()
             writePin(LED_BT, true);
             kbLeds = btGetLeds();
             if (!macroOutput.sent) btSendKeys(&kbReport);
+            if (btConsumer != macroPlayer.consumer)
+            {
+                btSendConsumer(macroPlayer.consumer);
+                btConsumer = macroPlayer.consumer;
+            }
         }
         else if (btstatus == BDS_Disconnected)
         {
@@ -399,37 +410,29 @@ void loop()
     usb_hid_status_t lightingStatus = usb_hid_get_status();
     bool backlightEnabled           = btMode || usb_keyboard_link_active(&lightingStatus);
     if (!backlightEnabled) writePin(LED_CAPS, false);
-    rgb color;
-
-    for (int i = 0; i < 6; i++)
+    const uint32_t now = getCurrentTicks();
+    nk_lighting_set_speeds(&lighting, settings.current.speeds, now);
+    nk_lighting_set_wave_delay(&lighting, settings.current.wave_delay_seconds, now);
+    nk_lighting_set_static_interval(&lighting, settings.current.static_rainbow_minutes);
+    nk_lighting_update(&lighting, settings.current.keys, km.row, now, backlightEnabled);
+    /* Shared 100 Hz renderer; link loss bypasses the frame limiter to blank promptly. */
+    if ((uint32_t)(now - lastLightingFrame) >= 10U || backlightEnabled != wasBacklightEnabled)
     {
-        for (int j = 0; j < 17; j++)
-        {
-            // animation
-
-            if (km.row[i] & ((uint32_t)0x1 << j))  // pressed
+        lastLightingFrame   = now;
+        wasBacklightEnabled = backlightEnabled;
+        nk_lighting_frame(&lighting, settings.current.keys, brightness, lightingFrame);
+        for (unsigned i = 0; i < MATRIX_H; ++i)
+            for (unsigned j = 0; j < MATRIX_W; ++j)
             {
-                animation[i][j] = 0xff;
+                nk_rgb_t c = lightingFrame[i * NK_MATRIX_COLS + j];
+                rgb color  = backlightEnabled ? (rgb){c.r, c.g, c.b} : (rgb){0};
+                if (btMode && btstatus == BDS_Pairing && isBluetoothIndicator(i, j))
+                    setBluetoothIndicatorLed(i, j, color);
+                else
+                    setLed(i, j, color);
             }
-            else if (animation[i][j] != 0)  // not pressed
-            {
-                decrement(&animation[i][j]);
-            }
-
-            // colors
-
-            const unsigned keyIndex = (unsigned)i * NK_MATRIX_COLS + (unsigned)j;
-            const nk_rgb_t keyColor =
-                nk_lighting_render(&lighting, keyIndex, &settings.current.keys[keyIndex], animation[i][j],
-                                   (km.row[i] & (1UL << j)) != 0, brightness);
-            color = backlightEnabled ? (rgb){.r = keyColor.r, .g = keyColor.g, .b = keyColor.b} : (rgb){0};
-
-            if (btMode && btstatus == BDS_Pairing && isBluetoothIndicator(i, j))
-                setBluetoothIndicatorLed(1, j, color);
-            else
-                setLed(i, j, color);
-        }
     }
+    pollLedMatrix(now);
 
     // loop time is 12ms for bluetooth 90Hz, or 1ms for USB 1kHz
     pauseUntil(timeTick, btMode ? 12 : 1);

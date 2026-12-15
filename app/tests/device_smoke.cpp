@@ -64,7 +64,7 @@ class Session
     nk_packet_t hello()
     {
         auto p = exchange(NK_CMD_HELLO);
-        if (p.length != NK_INFO_SIZE || p.payload[53] != NK_COLOR_FORMAT)
+        if (p.length != NK_INFO_SIZE || (p.payload[53] < 1 || p.payload[53] > NK_COLOR_FORMAT))
             throw std::runtime_error("Unsupported firmware");
         return p;
     }
@@ -72,6 +72,32 @@ class Session
     {
         auto info = hello();
         nk_configuration_t config{};
+        nk_configuration_defaults(&config);
+        if (info.payload[5] & NK_CAP_SPEEDS)
+        {
+            auto reply = exchange(NK_CMD_GET_SPEEDS);
+            if (reply.length != NK_SPEED_COUNT * 2 || !nk_speeds_valid(reply.payload) ||
+                !nk_speeds_valid(reply.payload + NK_SPEED_COUNT))
+                throw std::runtime_error("Invalid generator speeds");
+            memcpy(config.speeds, reply.payload + (kind == NK_COLORS_CURRENT ? 0 : NK_SPEED_COUNT),
+                   NK_SPEED_COUNT);
+        }
+        if (info.payload[53] >= 3)
+        {
+            auto reply = exchange(NK_CMD_GET_STATIC_INTERVAL);
+            if (reply.length != 2 || reply.payload[0] > NK_STATIC_INTERVAL_MAX ||
+                reply.payload[1] > NK_STATIC_INTERVAL_MAX)
+                throw std::runtime_error("Invalid static rainbow interval");
+            config.static_rainbow_minutes = reply.payload[kind == NK_COLORS_CURRENT ? 0 : 1];
+        }
+        if (info.payload[53] >= 4)
+        {
+            auto reply = exchange(NK_CMD_GET_WAVE_DELAY);
+            if (reply.length != 2 || reply.payload[0] > NK_WAVE_DELAY_MAX ||
+                reply.payload[1] > NK_WAVE_DELAY_MAX)
+                throw std::runtime_error("Invalid wave delay");
+            config.wave_delay_seconds = reply.payload[kind == NK_COLORS_CURRENT ? 0 : 1];
+        }
         config.brightness = info.payload[kind == NK_COLORS_CURRENT ? 3 : 4];
         for (unsigned start = 0; start < NK_KEY_COUNT; start += NK_COLOR_PAGE_MAX)
         {
@@ -89,13 +115,14 @@ class Session
         }
         if (info.payload[5] & NK_CAP_MACROS)
         {
-            uint8_t bytes[NK_MACROS_SIZE];
-            for (unsigned offset = 0; offset < NK_MACROS_SIZE;)
+            uint8_t bytes[NK_MACROS_SIZE] = {0};
+            unsigned size = info.payload[53] >= 5 ? NK_MACROS_SIZE : NK_MACRO_LEGACY_SLOTS * NK_MACRO_SIZE;
+            for (unsigned offset = 0; offset < size;)
             {
                 uint8_t request[4];
                 request[0] = kind;
                 nk_write_u16(request + 1, offset);
-                request[3] = std::min<unsigned>(NK_MACRO_PAGE_MAX, NK_MACROS_SIZE - offset);
+                request[3] = std::min<unsigned>(NK_MACRO_PAGE_MAX, size - offset);
                 auto reply =
                     exchange(NK_CMD_GET_MACROS, QByteArray(reinterpret_cast<const char *>(request), 4));
                 if (reply.length != 4 + request[3] || memcmp(reply.payload, request, 4))
@@ -146,6 +173,11 @@ class Session
     void apply(const nk_configuration_t &wanted)
     {
         nk_configuration_t current = read(NK_COLORS_CURRENT);
+        for (unsigned i = 0; i < NK_SPEED_COUNT; ++i)
+            if (current.speeds[i] != wanted.speeds[i]) speed(i, wanted.speeds[i]);
+        if (current.static_rainbow_minutes != wanted.static_rainbow_minutes)
+            staticInterval(wanted.static_rainbow_minutes);
+        if (current.wave_delay_seconds != wanted.wave_delay_seconds) waveDelay(wanted.wave_delay_seconds);
         for (unsigned layer = 0; layer <= 1; ++layer)
             for (unsigned index = 0; index < NK_KEY_COUNT; ++index)
             {
@@ -178,6 +210,27 @@ class Session
         if (memcmp(a, b, sizeof a)) macros(wanted.macros);
         brightness(wanted.brightness);
     }
+    void speed(unsigned index, uint8_t value)
+    {
+        uint8_t bytes[6];
+        nk_write_u16(bytes, (uint16_t)(NK_SETTING_GENERATOR_SPEED + index));
+        nk_write_u32(bytes + 2, value);
+        exchange(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+    }
+    void staticInterval(uint8_t minutes)
+    {
+        uint8_t bytes[6];
+        nk_write_u16(bytes, NK_SETTING_STATIC_INTERVAL);
+        nk_write_u32(bytes + 2, minutes);
+        exchange(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+    }
+    void waveDelay(uint8_t seconds)
+    {
+        uint8_t bytes[6];
+        nk_write_u16(bytes, NK_SETTING_WAVE_DELAY);
+        nk_write_u32(bytes + 2, seconds);
+        exchange(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+    }
     void save() { exchange(NK_CMD_SAVE_SETTINGS); }
 };
 static bool equal(const nk_configuration_t &a, const nk_configuration_t &b)
@@ -198,6 +251,14 @@ int main(int argc, char **argv)
                       QStringLiteral("Preview/save per-key RGB/random colors and restore initial state.")});
     parser.addOption(
         {QStringLiteral("exercise-macros"), QStringLiteral("Preview/save/restore a macro assignment.")});
+    parser.addOption({QStringLiteral("exercise-effects"),
+                      QStringLiteral("Preview, save and restore mixed lighting effects.")});
+    parser.addOption(
+        {QStringLiteral("exercise-speeds"), QStringLiteral("Preview, save and restore generator speeds.")});
+    parser.addOption({QStringLiteral("exercise-interval"),
+                      QStringLiteral("Preview, save and restore the static rainbow interval.")});
+    parser.addOption(
+        {QStringLiteral("exercise-wave-delay"), QStringLiteral("Preview, save and restore the wave delay.")});
     parser.process(app);
     try
     {
@@ -208,22 +269,54 @@ int main(int argc, char **argv)
                             << " / brightness " << info.payload[3] << "\n";
         if (!parser.isSet(QStringLiteral("exercise-settings")) &&
             !parser.isSet(QStringLiteral("exercise-colors")) &&
-            !parser.isSet(QStringLiteral("exercise-macros")))
+            !parser.isSet(QStringLiteral("exercise-macros")) &&
+            !parser.isSet(QStringLiteral("exercise-effects")) &&
+            !parser.isSet(QStringLiteral("exercise-speeds")) &&
+            !parser.isSet(QStringLiteral("exercise-interval")) &&
+            !parser.isSet(QStringLiteral("exercise-wave-delay")))
             return 0;
         const auto original = device.read(NK_COLORS_CURRENT), persisted = device.read(NK_COLORS_SAVED);
         auto wanted = original;
-        if (parser.isSet(QStringLiteral("exercise-macros")))
+        if (parser.isSet(QStringLiteral("exercise-wave-delay")))
+        {
+            wanted.wave_delay_seconds = original.wave_delay_seconds == 10 ? 0 : 10;
+            device.apply(wanted);
+        }
+        else if (parser.isSet(QStringLiteral("exercise-interval")))
+        {
+            wanted.static_rainbow_minutes = original.static_rainbow_minutes == 60 ? 0 : 60;
+            device.apply(wanted);
+        }
+        else if (parser.isSet(QStringLiteral("exercise-speeds")))
+        {
+            wanted.speeds[0] = original.speeds[0] == 6 ? 5 : 6;
+            wanted.speeds[1] = original.speeds[1] == 0 ? 1 : 0;
+            device.apply(wanted);
+        }
+        else if (parser.isSet(QStringLiteral("exercise-effects")))
+        {
+            wanted.keys[18].background = {NK_COLOR_RAINBOW | (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) |
+                                              (NK_DIRECTION_LEFT << NK_DIRECTION_SHIFT),
+                                          0, 0, 0};
+            wanted.keys[18].accent     = {0, 0, 255, 0};
+            wanted.keys[19].background = {NK_EFFECT_WAVE << NK_EFFECT_SHIFT, 12, 24, 36};
+            wanted.keys[19].accent     = {NK_DIRECTION_DOWN << NK_DIRECTION_SHIFT, 200, 40, 80};
+            wanted.keys[91].background = {NK_COLOR_RAINBOW | (NK_DIRECTION_UP << NK_DIRECTION_SHIFT), 0, 0,
+                                          0};
+            device.apply(wanted);
+        }
+        else if (parser.isSet(QStringLiteral("exercise-macros")))
         {
             memset(wanted.macros, 0, sizeof wanted.macros);
-            auto &m = wanted.macros[0];
+            auto &m = wanted.macros[8];
             m.id    = 0x54455354;
             memcpy(m.name, "Transport test", 14);
             m.mode     = NK_MACRO_ONCE;
-            m.trigger  = 1;
+            m.trigger  = NK_MACRO_FN_M3;
             m.count    = 3;
-            m.steps[0] = {NK_MACRO_PRESS, 0x73, 0};
+            m.steps[0] = {NK_MACRO_CONSUMER_PRESS, NK_MEDIA_VOLUME_UP, 0};
             m.steps[1] = {NK_MACRO_WAIT, 0, 10};
-            m.steps[2] = {NK_MACRO_RELEASE, 0x73, 0};
+            m.steps[2] = {NK_MACRO_CONSUMER_RELEASE, NK_MEDIA_VOLUME_UP, 0};
             device.macros(wanted.macros);
         }
         else if (parser.isSet(QStringLiteral("exercise-colors")))

@@ -32,6 +32,9 @@ extern "C"
     bool i2cWriteReg(uint8_t reg, uint8_t data);
 
     void i2cSelectBank(uint8_t bank);
+    bool i2cWriteAsync(uint8_t addr, const uint8_t* bytes, unsigned count);
+    void i2cStopAsync(void);
+    void i2cResetAsync(void);
 
     //==========RNG=============
     uint32_t getRandom();

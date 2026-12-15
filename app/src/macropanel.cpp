@@ -119,8 +119,198 @@ static QString keyName(unsigned key)
             return "Power";
         case 0x67:
             return "Keypad =";
+        case 0x74:
+            return "Execute";
+        case 0x75:
+            return "Help";
+        case 0x76:
+            return "Menu";
+        case 0x77:
+            return "Select";
+        case 0x78:
+            return "Stop (keyboard)";
+        case 0x79:
+            return "Again";
+        case 0x7a:
+            return "Undo";
+        case 0x7b:
+            return "Cut";
+        case 0x7c:
+            return "Copy";
+        case 0x7d:
+            return "Paste";
+        case 0x7e:
+            return "Find";
+        case 0x7f:
+            return "Mute (keyboard)";
+        case 0x80:
+            return "Volume up (keyboard)";
+        case 0x81:
+            return "Volume down (keyboard)";
+        case 0x82:
+            return "Locking Caps Lock";
+        case 0x83:
+            return "Locking Num Lock";
+        case 0x84:
+            return "Locking Scroll Lock";
+        case 0x85:
+            return "Keypad comma";
+        case 0x86:
+            return "Keypad = (AS/400)";
+        case 0x87:
+            return "International 1";
+        case 0x88:
+            return "International 2";
+        case 0x89:
+            return "International 3";
+        case 0x8a:
+            return "International 4";
+        case 0x8b:
+            return "International 5";
+        case 0x8c:
+            return "International 6";
+        case 0x8d:
+            return "International 7";
+        case 0x8e:
+            return "International 8";
+        case 0x8f:
+            return "International 9";
+        case 0x90:
+            return "Language 1";
+        case 0x91:
+            return "Language 2";
+        case 0x92:
+            return "Language 3";
+        case 0x93:
+            return "Language 4";
+        case 0x94:
+            return "Language 5";
+        case 0x95:
+            return "Language 6";
+        case 0x96:
+            return "Language 7";
+        case 0x97:
+            return "Language 8";
+        case 0x98:
+            return "Language 9";
+        case 0x99:
+            return "Alternate Erase";
+        case 0x9a:
+            return "SysReq / Attention";
+        case 0x9b:
+            return "Cancel";
+        case 0x9c:
+            return "Clear";
+        case 0x9d:
+            return "Prior";
+        case 0x9e:
+            return "Return";
+        case 0x9f:
+            return "Separator";
+        case 0xa0:
+            return "Out";
+        case 0xa1:
+            return "Oper";
+        case 0xa2:
+            return "Clear / Again";
+        case 0xa3:
+            return "CrSel / Props";
+        case 0xa4:
+            return "ExSel";
+        case 0xb0:
+            return "Keypad 00";
+        case 0xb1:
+            return "Keypad 000";
+        case 0xb2:
+            return "Thousands separator";
+        case 0xb3:
+            return "Decimal separator";
+        case 0xb4:
+            return "Currency unit";
+        case 0xb5:
+            return "Currency sub-unit";
+        case 0xb6:
+            return "Keypad (";
+        case 0xb7:
+            return "Keypad )";
+        case 0xb8:
+            return "Keypad {";
+        case 0xb9:
+            return "Keypad }";
+        case 0xba:
+            return "Keypad Tab";
+        case 0xbb:
+            return "Keypad Backspace";
+        case 0xbc:
+            return "Keypad A";
+        case 0xbd:
+            return "Keypad B";
+        case 0xbe:
+            return "Keypad C";
+        case 0xbf:
+            return "Keypad D";
+        case 0xc0:
+            return "Keypad E";
+        case 0xc1:
+            return "Keypad F";
+        case 0xc2:
+            return "Keypad XOR";
+        case 0xc3:
+            return "Keypad ^";
+        case 0xc4:
+            return "Keypad %";
+        case 0xc5:
+            return "Keypad <";
+        case 0xc6:
+            return "Keypad >";
+        case 0xc7:
+            return "Keypad &";
+        case 0xc8:
+            return "Keypad &&";
+        case 0xc9:
+            return "Keypad |";
+        case 0xca:
+            return "Keypad ||";
+        case 0xcb:
+            return "Keypad :";
+        case 0xcc:
+            return "Keypad #";
+        case 0xcd:
+            return "Keypad Space";
+        case 0xce:
+            return "Keypad @";
+        case 0xcf:
+            return "Keypad !";
+        case 0xd0:
+            return "Keypad Memory store";
+        case 0xd1:
+            return "Keypad Memory recall";
+        case 0xd2:
+            return "Keypad Memory clear";
+        case 0xd3:
+            return "Keypad Memory add";
+        case 0xd4:
+            return "Keypad Memory subtract";
+        case 0xd5:
+            return "Keypad Memory multiply";
+        case 0xd6:
+            return "Keypad Memory divide";
+        case 0xd7:
+            return "Keypad +/-";
+        case 0xd8:
+            return "Keypad Clear";
+        case 0xd9:
+            return "Keypad Clear entry";
+        case 0xda:
+            return "Keypad Binary";
+        case 0xdb:
+            return "Keypad Octal";
+        case 0xdc:
+            return "Keypad Decimal";
+        case 0xdd:
+            return "Keypad Hexadecimal";
         default:
-            return QStringLiteral("HID 0x%1").arg(key, 2, 16, QChar('0'));
+            return {};
     }
 }
 MacroPanel::MacroPanel(QWidget *parent, QString path)
@@ -136,8 +326,8 @@ MacroPanel::MacroPanel(QWidget *parent, QString path)
     )"));
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    auto *description = new QLabel(
-        QStringLiteral("Library on this computer · Assign M1/M2/M3, then Save settings to upload."));
+    auto *description = new QLabel(QStringLiteral(
+        "Library on this computer · Assign M1/M2/M3, Fn or Shift combinations, then Save settings."));
     description->setWordWrap(true);
     root->addWidget(description);
     auto *body = new QHBoxLayout;
@@ -173,7 +363,13 @@ MacroPanel::MacroPanel(QWidget *parent, QString path)
     trigger = new QComboBox;
     trigger->setObjectName("macroTrigger");
     trigger->addItem("Disabled", 0);
-    for (int i = 1; i <= 3; ++i) trigger->addItem(QStringLiteral("M%1").arg(i), i);
+    for (int group = 0; group < 3; ++group)
+        for (int i = 1; i <= 3; ++i)
+            trigger->addItem((group == 1   ? QStringLiteral("Fn + ")
+                              : group == 2 ? QStringLiteral("Shift + ")
+                                           : QString()) +
+                                 QStringLiteral("M%1").arg(i),
+                             group * 3 + i);
     properties->addWidget(name, 1);
     properties->addWidget(mode);
     properties->addWidget(trigger);
@@ -351,13 +547,37 @@ void MacroPanel::rebuildBlocks()
             action->addItem("Press", NK_MACRO_PRESS);
             action->addItem("Release", NK_MACRO_RELEASE);
             action->addItem("Wait", NK_MACRO_WAIT);
-            action->setCurrentIndex(m->steps[row].action);
+            action->setCurrentIndex(m->steps[row].action == NK_MACRO_CONSUMER_PRESS ? NK_MACRO_PRESS
+                                    : m->steps[row].action == NK_MACRO_CONSUMER_RELEASE
+                                        ? NK_MACRO_RELEASE
+                                        : m->steps[row].action);
             auto *key = new QComboBox;
             /* Modifiers first so chords are easy to compose. */
             for (unsigned k = 0xe0; k <= 0xe7; ++k) key->addItem(keyName(k), k);
             key->insertSeparator(key->count());
-            for (unsigned k = 4; k < 0xe0; ++k) key->addItem(keyName(k), k);
-            key->setCurrentIndex(key->findData(m->steps[row].key ? m->steps[row].key : 4));
+            const struct
+            {
+                unsigned usage;
+                const char *name;
+            } media[] = {{NK_MEDIA_PLAY_PAUSE, "Media: Play / Pause"},
+                         {NK_MEDIA_VOLUME_UP, "Media: Volume up"},
+                         {NK_MEDIA_VOLUME_DOWN, "Media: Volume down"},
+                         {NK_MEDIA_MUTE, "Media: Mute"},
+                         {NK_MEDIA_NEXT_TRACK, "Media: Next track"},
+                         {NK_MEDIA_PREVIOUS_TRACK, "Media: Previous track"},
+                         {NK_MEDIA_STOP, "Media: Stop"}};
+            for (const auto &item : media) key->addItem(QString::fromLatin1(item.name), 0x100U | item.usage);
+            key->insertSeparator(key->count());
+            for (unsigned k = 4; k < 0xe0; ++k)
+                if (!keyName(k).isEmpty()) key->addItem(keyName(k), k);
+            unsigned selected = m->steps[row].key ? m->steps[row].key : 4;
+            if (m->steps[row].action == NK_MACRO_CONSUMER_PRESS ||
+                m->steps[row].action == NK_MACRO_CONSUMER_RELEASE)
+                selected |= 0x100U;
+            if (key->findData(selected) < 0)
+                key->addItem(QStringLiteral("Reserved keyboard usage 0x%1").arg(selected, 2, 16, QChar('0')),
+                             selected);
+            key->setCurrentIndex(key->findData(selected));
             auto *time = new QSpinBox;
             time->setRange(1, 65535);
             time->setSuffix(QStringLiteral(" ms"));
@@ -365,31 +585,28 @@ void MacroPanel::rebuildBlocks()
             key->setEnabled(m->steps[row].action != NK_MACRO_WAIT);
             time->setEnabled(m->steps[row].action == NK_MACRO_WAIT);
             blocks->appendRow(action, key, time, m->steps[row].action == NK_MACRO_WAIT);
-            connect(action, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                    [this, row, action, key, time]
-                    {
-                        if (loading) return;
-                        auto *m = current();
-                        if (!m || row >= m->count) return;
-                        auto &b   = m->steps[row];
-                        b.action  = action->currentData().toUInt();
-                        b.key     = b.action == NK_MACRO_WAIT ? 0 : key->currentData().toUInt();
-                        b.time_ms = b.action == NK_MACRO_WAIT ? time->value() : 0;
-                        key->setEnabled(b.action != NK_MACRO_WAIT);
-                        time->setEnabled(b.action == NK_MACRO_WAIT);
-                        blocks->setWaiting(row, b.action == NK_MACRO_WAIT);
-                        changed();
-                    });
-            connect(key, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                    [this, row, key]
-                    {
-                        if (auto *m = current();
-                            m && !loading && row < m->count && m->steps[row].action != NK_MACRO_WAIT)
-                        {
-                            m->steps[row].key = key->currentData().toUInt();
-                            changed();
-                        }
-                    });
+            auto update = [this, row, action, key, time]
+            {
+                if (loading) return;
+                auto *m = current();
+                if (!m || row >= m->count) return;
+                auto &b                 = m->steps[row];
+                unsigned selectedAction = action->currentData().toUInt();
+                unsigned selectedKey    = key->currentData().toUInt();
+                b.action                = selectedAction == NK_MACRO_WAIT ? NK_MACRO_WAIT
+                                          : selectedKey & 0x100U
+                                              ? (selectedAction == NK_MACRO_PRESS ? NK_MACRO_CONSUMER_PRESS
+                                                                                  : NK_MACRO_CONSUMER_RELEASE)
+                                              : selectedAction;
+                b.key                   = selectedAction == NK_MACRO_WAIT ? 0 : selectedKey & 0xffU;
+                b.time_ms               = selectedAction == NK_MACRO_WAIT ? time->value() : 0;
+                key->setEnabled(selectedAction != NK_MACRO_WAIT);
+                time->setEnabled(selectedAction == NK_MACRO_WAIT);
+                blocks->setWaiting(row, selectedAction == NK_MACRO_WAIT);
+                changed();
+            };
+            connect(action, qOverload<int>(&QComboBox::currentIndexChanged), this, update);
+            connect(key, qOverload<int>(&QComboBox::currentIndexChanged), this, update);
             connect(time, qOverload<int>(&QSpinBox::valueChanged), this,
                     [this, row](int value)
                     {

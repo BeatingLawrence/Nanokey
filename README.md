@@ -24,6 +24,7 @@ mkdir -p build
 cp /tmp/nanokey-firmware/firmware.elf build/firmware.elf
 ```
 
+Python 3 is required to check the generated physical key geometry.
 Keep CMake caches and intermediate outputs outside the checkout. The two delivered
 outputs in `build/` are `firmware.elf` and `NanoKey Control.app`; the app build and
 installation steps are documented in [app/README.md](app/README.md).
@@ -65,12 +66,13 @@ protocol v1; older images cannot answer the recognition request.
 - [x] Implement non-volatile storage
 - [x] Implement brightness control
 - [X] Implement OS switch feature (Win/MacOS)
-- [ ] Use the three keys in the top-right corner of the keyboard (now unmapped)
-- [ ] Implement consumer keys
+- [x] Assign M1/M2/M3 and Fn/Shift combinations to macros
+- [x] Implement Consumer Control macro actions (media playback, tracks and volume)
 - [x] Turn off key backlighting when USB enumeration is lost
 - [x] Add a local macro library, block editor, M1/M2/M3 assignments and once/loop/continuous playback
 - [x] Add a desktop settings app with automatic USB discovery, brightness preview and save
 - [x] Add per-key background/accent RGB or random colors, multi-selection and flash persistence
+- [x] Add per-key Nanokey, Wave and Sniper effects, independent four-direction Rainbow backgrounds and asynchronous LED output
 - [ ] Extend the settings app and protocol to additional keyboard parameters
 - [ ] Rewrite the BT module firmware and its protocol
 

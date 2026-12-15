@@ -54,7 +54,17 @@ bool nk_key_exists(unsigned index)
     return index < NK_KEY_COUNT &&
            (key_masks[index / NK_MATRIX_COLS] & (1UL << (index % NK_MATRIX_COLS))) != 0;
 }
-bool nk_color_valid(nk_color_t color) { return (color.flags & (uint8_t)~NK_COLOR_RANDOM) == 0; }
+bool nk_color_valid(nk_color_t c)
+{
+    return !(c.flags & (uint8_t)~NK_BACKGROUND_FLAGS) &&
+           (c.flags & NK_COLOR_SOURCE_MASK) != NK_COLOR_SOURCE_MASK &&
+           ((c.flags & NK_EFFECT_MASK) >> NK_EFFECT_SHIFT) <= NK_EFFECT_SNIPER;
+}
+bool nk_color_layer_valid(nk_color_t c, unsigned layer)
+{
+    return nk_color_valid(c) && layer <= NK_ACCENT &&
+           (layer != NK_ACCENT || !(c.flags & (uint8_t)~NK_ACCENT_FLAGS));
+}
 nk_color_t nk_color_normalize(nk_color_t c)
 {
     if (c.flags & NK_COLOR_RANDOM) c.r = c.g = c.b = 0;
@@ -81,10 +91,19 @@ bool nk_color_decode(nk_color_t *out, const uint8_t b[4])
     *out = nk_color_normalize(c);
     return true;
 }
+bool nk_speeds_valid(const uint8_t speeds[NK_SPEED_COUNT])
+{
+    if (!speeds) return false;
+    for (unsigned i = 0; i < NK_SPEED_COUNT; ++i)
+        if (speeds[i] > NK_SPEED_MAX) return false;
+    return true;
+}
 void nk_configuration_defaults(nk_configuration_t *c)
 {
     memset(c, 0, sizeof *c);
-    c->brightness = 2;
+    c->brightness             = 2;
+    c->static_rainbow_minutes = NK_STATIC_INTERVAL_DEFAULT;
+    memset(c->speeds, NK_SPEED_DEFAULT, sizeof c->speeds);
     for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
     {
         c->keys[i].background = (nk_color_t){0, 255, 255, 255};
@@ -95,8 +114,11 @@ bool nk_configuration_valid(const nk_configuration_t *c)
 {
     if (!c || c->brightness < NK_BRIGHTNESS_MIN || c->brightness > NK_BRIGHTNESS_MAX) return false;
     for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
-        if (!nk_color_valid(c->keys[i].background) || !nk_color_valid(c->keys[i].accent)) return false;
-    return nk_macros_valid(c->macros);
+        if (!nk_color_layer_valid(c->keys[i].background, NK_BACKGROUND) ||
+            !nk_color_layer_valid(c->keys[i].accent, NK_ACCENT))
+            return false;
+    return nk_macros_valid(c->macros) && nk_speeds_valid(c->speeds) &&
+           c->static_rainbow_minutes <= NK_STATIC_INTERVAL_MAX && c->wave_delay_seconds <= NK_WAVE_DELAY_MAX;
 }
 void nk_configuration_encode(uint8_t out[NK_CONFIGURATION_SIZE], const nk_configuration_t *c)
 {
@@ -107,19 +129,55 @@ void nk_configuration_encode(uint8_t out[NK_CONFIGURATION_SIZE], const nk_config
         nk_color_encode(out + 5 + i * 8, c->keys[i].accent);
     }
     nk_macros_encode(out + NK_LIGHTING_CONFIGURATION_SIZE, c->macros);
+    memcpy(out + NK_CONFIGURATION_MACROS_END, c->speeds, NK_SPEED_COUNT);
+    out[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT]     = c->static_rainbow_minutes;
+    out[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT + 1] = c->wave_delay_seconds;
 }
 bool nk_configuration_decode(nk_configuration_t *out, const uint8_t b[NK_CONFIGURATION_SIZE])
 {
-    nk_configuration_t c = {0};
-    c.brightness         = b[0];
-    for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
-        if (!nk_color_decode(&c.keys[i].background, b + 1 + i * 8) ||
-            !nk_color_decode(&c.keys[i].accent, b + 5 + i * 8))
-            return false;
-    if (!nk_macros_decode(c.macros, b + NK_LIGHTING_CONFIGURATION_SIZE) || !nk_configuration_valid(&c))
+    /* Validate first, then decode directly: no full configuration on the stack. */
+    if (b[0] < NK_BRIGHTNESS_MIN || b[0] > NK_BRIGHTNESS_MAX ||
+        !nk_speeds_valid(b + NK_CONFIGURATION_MACROS_END) ||
+        b[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT] > NK_STATIC_INTERVAL_MAX ||
+        b[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT + 1] > NK_WAVE_DELAY_MAX)
         return false;
-    *out = c;
+    for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
+    {
+        nk_color_t bg, accent;
+        if (!nk_color_decode(&bg, b + 1 + i * 8) || !nk_color_decode(&accent, b + 5 + i * 8) ||
+            !nk_color_layer_valid(bg, NK_BACKGROUND) || !nk_color_layer_valid(accent, NK_ACCENT))
+            return false;
+    }
+    if (!nk_macros_decode(NULL, b + NK_LIGHTING_CONFIGURATION_SIZE)) return false;
+    if (!out) return true;
+    memset(out, 0, sizeof *out);
+    out->brightness = b[0];
+    memcpy(out->speeds, b + NK_CONFIGURATION_MACROS_END, NK_SPEED_COUNT);
+    out->static_rainbow_minutes = b[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT];
+    out->wave_delay_seconds     = b[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT + 1];
+    for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
+    {
+        nk_color_decode(&out->keys[i].background, b + 1 + i * 8);
+        nk_color_decode(&out->keys[i].accent, b + 5 + i * 8);
+    }
+    nk_macros_decode(out->macros, b + NK_LIGHTING_CONFIGURATION_SIZE);
     return true;
+}
+bool nk_macro_consumer_valid(unsigned usage)
+{
+    switch (usage)
+    {
+        case NK_MEDIA_NEXT_TRACK:
+        case NK_MEDIA_PREVIOUS_TRACK:
+        case NK_MEDIA_STOP:
+        case NK_MEDIA_PLAY_PAUSE:
+        case NK_MEDIA_MUTE:
+        case NK_MEDIA_VOLUME_UP:
+        case NK_MEDIA_VOLUME_DOWN:
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool nk_macro_valid(const nk_macro_t *m, bool allow_disabled)
@@ -127,13 +185,12 @@ bool nk_macro_valid(const nk_macro_t *m, bool allow_disabled)
     if (!m) return false;
     if (!m->id)
     {
-        const nk_macro_t empty = {0};
-        uint8_t a[NK_MACRO_SIZE], b[NK_MACRO_SIZE];
-        nk_macro_encode(a, m);
-        nk_macro_encode(b, &empty);
-        return !memcmp(a, b, sizeof a);
+        if (m->trigger || m->mode || m->count) return false;
+        for (unsigned i = 0; i < NK_MACRO_NAME_SIZE; ++i)
+            if (m->name[i]) return false;
+        return true;
     }
-    if (m->trigger > NK_MACRO_M3 || (!allow_disabled && !m->trigger) || m->mode > NK_MACRO_CONTINUOUS ||
+    if (m->trigger > NK_MACRO_SHIFT_M3 || (!allow_disabled && !m->trigger) || m->mode > NK_MACRO_CONTINUOUS ||
         !m->count || m->count > NK_MACRO_MAX_STEPS)
         return false;
     bool end = false;
@@ -151,6 +208,10 @@ bool nk_macro_valid(const nk_macro_t *m, bool allow_disabled)
         if (b->action == NK_MACRO_WAIT)
         {
             if (b->key || !b->time_ms) return false;
+        }
+        else if (b->action == NK_MACRO_CONSUMER_PRESS || b->action == NK_MACRO_CONSUMER_RELEASE)
+        {
+            if (!nk_macro_consumer_valid(b->key) || b->time_ms) return false;
         }
         else if (b->action > NK_MACRO_RELEASE || b->key < 4 || b->key > 0xe7 || b->time_ms)
             return false;
@@ -210,10 +271,18 @@ void nk_macros_encode(uint8_t out[NK_MACROS_SIZE], const nk_macro_t macros[NK_MA
 }
 bool nk_macros_decode(nk_macro_t out[NK_MACRO_SLOTS], const uint8_t bytes[NK_MACROS_SIZE])
 {
-    nk_macro_t macros[NK_MACRO_SLOTS];
+    /* Validate one block at a time; the nine-slot set never lives on the stack. */
     for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i)
-        if (!nk_macro_decode(&macros[i], bytes + i * NK_MACRO_SIZE)) return false;
-    if (!nk_macros_valid(macros)) return false;
-    memcpy(out, macros, sizeof macros);
+    {
+        nk_macro_t m;
+        if (!nk_macro_decode(&m, bytes + i * NK_MACRO_SIZE) || !nk_macro_valid(&m, false)) return false;
+        if (!m.id) continue;
+        for (unsigned j = 0; j < i; ++j)
+            if (m.id == nk_read_u32(bytes + j * NK_MACRO_SIZE) ||
+                (nk_read_u32(bytes + j * NK_MACRO_SIZE) && m.trigger == bytes[j * NK_MACRO_SIZE + 20]))
+                return false;
+    }
+    if (out)
+        for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i) nk_macro_decode(&out[i], bytes + i * NK_MACRO_SIZE);
     return true;
 }

@@ -32,6 +32,12 @@ add_executable(${CMAKE_PROJECT_NAME})
 
 set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "firmware")
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_target(nanokey_geometry_check
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_key_geometry.py" --check
+    COMMENT "Checking physical key geometry" VERBATIM)
+add_dependencies(${CMAKE_PROJECT_NAME} nanokey_geometry_check)
+
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
@@ -58,6 +64,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     usb_keyboard.c
     nvmem.c
     ledmatrix.c
+    led_output.c
     keymap.c
     battery.c
 
@@ -65,6 +72,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     #BLUETOOTH MODULE
     bt.c
 )
+
+# Keep animation math and I2C callbacks small even in a debug firmware build.
+# Debug symbols remain available; the rest of the firmware follows the selected build type.
+set_source_files_properties(key_lighting.c led_output.c PROPERTIES COMPILE_OPTIONS "-O2")
+
+set_source_files_properties(settings_store.c PROPERTIES COMPILE_DEFINITIONS "NK_STORE_RAM2")
+target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fstack-usage)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE

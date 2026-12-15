@@ -2,6 +2,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
+#include <array>
 
 #include "colortypes.h"
 #include "hidbackend.h"
@@ -12,9 +13,17 @@ struct DeviceInfo
     QString model, serial, firmware;
     int brightness = 2, savedBrightness = 2;
     int minimum = NK_BRIGHTNESS_MIN, maximum = NK_BRIGHTNESS_MAX;
-    bool dirty           = false;
-    bool dfuAvailable    = false;
-    bool macrosAvailable = false;
+    bool dirty                   = false;
+    bool dfuAvailable            = false;
+    bool macrosAvailable         = false;
+    bool effectsAvailable        = false;
+    bool speedsAvailable         = false;
+    bool staticIntervalAvailable = false;
+    bool waveDelayAvailable      = false;
+    int waveDelay = 0, savedWaveDelay = 0;
+    int staticInterval = NK_STATIC_INTERVAL_DEFAULT, savedStaticInterval = NK_STATIC_INTERVAL_DEFAULT;
+    std::array<uint8_t, NK_SPEED_COUNT> speeds{NK_SPEED_DEFAULT, NK_SPEED_DEFAULT};
+    std::array<uint8_t, NK_SPEED_COUNT> savedSpeeds{NK_SPEED_DEFAULT, NK_SPEED_DEFAULT};
     MacroSet macros = emptyMacros(), savedMacros = emptyMacros();
     int keyboardMode       = 0;
     bool keyboardSwitching = false;
@@ -39,6 +48,9 @@ class DeviceWorker final : public QObject
     void start();
     void stop();
     void setBrightness(int value);
+    void setSpeed(int generator, int value);
+    void setStaticInterval(int minutes);
+    void setWaveDelay(int seconds);
     void setKeyColors(const QVector<int> &indices, int layer, nk_color_t color);
     void saveSettings();
     void setMacros(const MacroSet &macros);
@@ -49,6 +61,9 @@ class DeviceWorker final : public QObject
     void stateChanged(int state, const QString &detail);
     void recognized(const DeviceInfo &info);
     void settingsChanged(int brightness, int savedBrightness);
+    void speedsRestored(int generators, int sniper);
+    void staticIntervalRestored(int minutes);
+    void waveDelayRestored(int seconds);
     void keyboardModeChanged(int mode, bool switching);
     void colorsChanged(const KeyColorMap &colors);
     void colorsConfirmed(const KeyColorMap &current, const KeyColorMap &saved, bool dirty);
@@ -67,8 +82,12 @@ class DeviceWorker final : public QObject
     uint8_t pendingCommand = 0;
     unsigned attempts      = 0;
     bool ready = false, saveRequested = false, dfuRequested = false;
-    int desired = -1;
+    int desired               = -1;
+    int desiredStaticInterval = NK_STATIC_INTERVAL_DEFAULT;
+    int desiredWaveDelay      = 0;
     DeviceInfo info;
+    std::array<uint8_t, NK_SPEED_COUNT> desiredSpeeds{NK_SPEED_DEFAULT, NK_SPEED_DEFAULT};
+    void requestStatus();
     MacroSet desiredMacros = emptyMacros();
     QByteArray macroRead[2], macroUpload;
     unsigned macroUploadOffset = 0;

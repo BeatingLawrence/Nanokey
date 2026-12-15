@@ -102,12 +102,44 @@ void DeviceWorker::setBrightness(int value)
     desired = value;
     pump();
 }
+void DeviceWorker::setSpeed(int generator, int value)
+{
+    if (!ready || !info.speedsAvailable || dfuRequested || generator < 0 ||
+        generator >= int(NK_SPEED_COUNT) || value < int(NK_SPEED_MIN) || value > int(NK_SPEED_MAX))
+        return;
+    desiredSpeeds[generator] = static_cast<uint8_t>(value);
+    pump();
+}
+void DeviceWorker::setStaticInterval(int minutes)
+{
+    if (!ready || !info.staticIntervalAvailable || dfuRequested || minutes < 0 ||
+        minutes > int(NK_STATIC_INTERVAL_MAX))
+        return;
+    desiredStaticInterval = minutes;
+    pump();
+}
+void DeviceWorker::setWaveDelay(int seconds)
+{
+    if (!ready || !info.waveDelayAvailable || dfuRequested || seconds < 0 || seconds > int(NK_WAVE_DELAY_MAX))
+        return;
+    desiredWaveDelay = seconds;
+    pump();
+}
+void DeviceWorker::requestStatus()
+{
+    send(info.speedsAvailable           ? NK_CMD_GET_SPEEDS
+         : info.staticIntervalAvailable ? NK_CMD_GET_STATIC_INTERVAL
+         : info.waveDelayAvailable      ? NK_CMD_GET_WAVE_DELAY
+                                        : NK_CMD_GET_STATUS);
+}
 void DeviceWorker::setKeyColors(const QVector<int> &indices, int layer, nk_color_t color)
 {
-    if (!ready || dfuRequested || layer < NK_BACKGROUND || layer > NK_ACCENT || !nk_color_valid(color))
+    if (!ready || dfuRequested || layer < NK_BACKGROUND || layer > NK_ACCENT ||
+        !nk_color_layer_valid(color, static_cast<unsigned>(layer)))
         return;
     for (int index : indices)
         if (index < 0 || !nk_key_exists(static_cast<unsigned>(index))) return;
+    if (!info.effectsAvailable && (color.flags & (uint8_t)~NK_COLOR_RANDOM)) return;
     color = nk_color_normalize(color);
     for (int index : indices)
     {
@@ -158,7 +190,7 @@ void DeviceWorker::saveSettings()
 void DeviceWorker::resetColors()
 {
     if (!ready || saveRequested || dfuRequested) return;
-    desiredColors = defaultKeyColors();
+    resetKeyColors(desiredColors);
     pump();
 }
 void DeviceWorker::enterDfu()
@@ -184,6 +216,32 @@ void DeviceWorker::pump()
     }
     else
     {
+        if (info.speedsAvailable)
+            for (unsigned i = 0; i < NK_SPEED_COUNT; ++i)
+                if (desiredSpeeds[i] != info.speeds[i])
+                {
+                    uint8_t bytes[6];
+                    nk_write_u16(bytes, static_cast<uint16_t>(NK_SETTING_GENERATOR_SPEED + i));
+                    nk_write_u32(bytes + 2, desiredSpeeds[i]);
+                    send(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+                    return;
+                }
+        if (info.staticIntervalAvailable && desiredStaticInterval != info.staticInterval)
+        {
+            uint8_t bytes[6];
+            nk_write_u16(bytes, NK_SETTING_STATIC_INTERVAL);
+            nk_write_u32(bytes + 2, desiredStaticInterval);
+            send(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+            return;
+        }
+        if (info.waveDelayAvailable && desiredWaveDelay != info.waveDelay)
+        {
+            uint8_t bytes[6];
+            nk_write_u16(bytes, NK_SETTING_WAVE_DELAY);
+            nk_write_u32(bytes + 2, desiredWaveDelay);
+            send(NK_CMD_SET_SETTING, QByteArray(reinterpret_cast<const char *>(bytes), sizeof bytes));
+            return;
+        }
         for (int layer = NK_BACKGROUND; layer <= NK_ACCENT; ++layer)
         {
             for (unsigned index = 0; index < NK_KEY_COUNT; ++index)
@@ -250,7 +308,7 @@ void DeviceWorker::handle(const QByteArray &frame)
             p.status == NK_STATUS_STORAGE_ERROR
                 ? QStringLiteral("The keyboard could not save settings. Please try again.")
                 : QStringLiteral("Keyboard rejected the request (status %1).").arg(p.status);
-        if (command == NK_CMD_HELLO)
+        if (!ready)
         {
             disconnect(message, true);
             return;
@@ -260,9 +318,15 @@ void DeviceWorker::handle(const QByteArray &frame)
             dfuRequested = false;
             emit dfuFinished(false);
         }
-        desired       = info.brightness;
-        desiredColors = info.colors;
-        desiredMacros = info.macros;
+        desired               = info.brightness;
+        desiredColors         = info.colors;
+        desiredMacros         = info.macros;
+        desiredSpeeds         = info.speeds;
+        desiredStaticInterval = info.staticInterval;
+        emit staticIntervalRestored(info.staticInterval);
+        desiredWaveDelay = info.waveDelay;
+        emit waveDelayRestored(info.waveDelay);
+        emit speedsRestored(info.speeds[0], info.speeds[1]);
         macroUpload.clear();
         emit colorsChanged(info.colors);
         if (saveRequested)
@@ -311,7 +375,7 @@ void DeviceWorker::handle(const QByteArray &frame)
             if (source == NK_COLORS_CURRENT)
                 requestMacros(NK_COLORS_SAVED, 0);
             else
-                send(NK_CMD_GET_STATUS);
+                requestStatus();
         }
         return;
     }
@@ -335,7 +399,8 @@ void DeviceWorker::handle(const QByteArray &frame)
                 (NK_CAP_BRIGHTNESS | NK_CAP_SAVE | NK_CAP_KEY_COLORS | NK_CAP_STATUS) ||
             p.payload[6] > 1 || p.payload[7] > 1 || p.payload[3] < NK_BRIGHTNESS_MIN ||
             p.payload[3] > NK_BRIGHTNESS_MAX || p.payload[4] < NK_BRIGHTNESS_MIN ||
-            p.payload[4] > NK_BRIGHTNESS_MAX || p.payload[52] > 1 || p.payload[53] != NK_COLOR_FORMAT)
+            p.payload[4] > NK_BRIGHTNESS_MAX || p.payload[52] > 1 ||
+            (p.payload[53] < 1 || p.payload[53] > NK_COLOR_FORMAT))
         {
             disconnect(QStringLiteral("Incompatible firmware capabilities. Update NanoKey firmware."), true);
             return;
@@ -347,8 +412,15 @@ void DeviceWorker::handle(const QByteArray &frame)
         info.serial   = QString::fromLatin1(reinterpret_cast<const char *>(p.payload + 28), NK_SERIAL_SIZE)
                             .split(QChar(0))
                             .first();
-        info.dfuAvailable    = (p.payload[5] & NK_CAP_DFU) != 0;
-        info.macrosAvailable = (p.payload[5] & NK_CAP_MACROS) != 0;
+        info.waveDelayAvailable = p.payload[53] >= 4;
+        info.waveDelay = info.savedWaveDelay = 0;
+        info.staticIntervalAvailable         = p.payload[53] >= 3;
+        info.staticInterval = info.savedStaticInterval = NK_STATIC_INTERVAL_DEFAULT;
+        info.speedsAvailable                           = p.payload[5] & NK_CAP_SPEEDS;
+        info.speeds = info.savedSpeeds = {NK_SPEED_DEFAULT, NK_SPEED_DEFAULT};
+        info.effectsAvailable          = p.payload[53] >= 2 && (p.payload[5] & NK_CAP_EFFECTS);
+        info.dfuAvailable              = (p.payload[5] & NK_CAP_DFU) != 0;
+        info.macrosAvailable           = (p.payload[5] & NK_CAP_MACROS) && p.payload[53] >= 5;
         info.macros = info.savedMacros = emptyMacros();
         info.brightness                = p.payload[3];
         info.savedBrightness           = p.payload[4];
@@ -373,7 +445,9 @@ void DeviceWorker::handle(const QByteArray &frame)
         for (unsigned i = 0; i < count; ++i)
         {
             if (!nk_color_decode(&colors[start + i].background, p.payload + 4 + i * 8) ||
-                !nk_color_decode(&colors[start + i].accent, p.payload + 8 + i * 8))
+                !nk_color_decode(&colors[start + i].accent, p.payload + 8 + i * 8) ||
+                !nk_color_layer_valid(colors[start + i].background, NK_BACKGROUND) ||
+                !nk_color_layer_valid(colors[start + i].accent, NK_ACCENT))
             {
                 disconnect(QStringLiteral("Unsupported key color flags."), true);
                 return;
@@ -389,8 +463,45 @@ void DeviceWorker::handle(const QByteArray &frame)
             if (info.macrosAvailable)
                 requestMacros(NK_COLORS_CURRENT, 0);
             else
-                send(NK_CMD_GET_STATUS);
+                requestStatus();
         }
+        return;
+    }
+    else if (command == NK_CMD_GET_SPEEDS)
+    {
+        if (p.length != NK_SPEED_COUNT * 2 || !nk_speeds_valid(p.payload) ||
+            !nk_speeds_valid(p.payload + NK_SPEED_COUNT))
+        {
+            disconnect(QStringLiteral("Invalid generator speed response."), true);
+            return;
+        }
+        std::copy_n(p.payload, NK_SPEED_COUNT, info.speeds.begin());
+        std::copy_n(p.payload + NK_SPEED_COUNT, NK_SPEED_COUNT, info.savedSpeeds.begin());
+        send(info.staticIntervalAvailable ? NK_CMD_GET_STATIC_INTERVAL : NK_CMD_GET_STATUS);
+        return;
+    }
+    else if (command == NK_CMD_GET_STATIC_INTERVAL)
+    {
+        if (p.length != 2 || p.payload[0] > NK_STATIC_INTERVAL_MAX || p.payload[1] > NK_STATIC_INTERVAL_MAX)
+        {
+            disconnect(QStringLiteral("Invalid static rainbow interval."), true);
+            return;
+        }
+        info.staticInterval      = p.payload[0];
+        info.savedStaticInterval = p.payload[1];
+        send(info.waveDelayAvailable ? NK_CMD_GET_WAVE_DELAY : NK_CMD_GET_STATUS);
+        return;
+    }
+    else if (command == NK_CMD_GET_WAVE_DELAY)
+    {
+        if (p.length != 2 || p.payload[0] > NK_WAVE_DELAY_MAX || p.payload[1] > NK_WAVE_DELAY_MAX)
+        {
+            disconnect(QStringLiteral("Invalid wave delay."), true);
+            return;
+        }
+        info.waveDelay      = p.payload[0];
+        info.savedWaveDelay = p.payload[1];
+        send(NK_CMD_GET_STATUS);
         return;
     }
     else if (command == NK_CMD_GET_STATUS)
@@ -405,6 +516,9 @@ void DeviceWorker::handle(const QByteArray &frame)
         desired                = info.brightness;
         desiredColors          = info.colors;
         desiredMacros          = info.macros;
+        desiredSpeeds          = info.speeds;
+        desiredStaticInterval  = info.staticInterval;
+        desiredWaveDelay       = info.waveDelay;
         ready                  = true;
         emit recognized(info);
         emit stateChanged(Ready, QStringLiteral("USB connected."));
@@ -420,6 +534,17 @@ void DeviceWorker::handle(const QByteArray &frame)
         info.brightness      = p.payload[0];
         info.savedBrightness = p.payload[1];
         info.dirty           = p.payload[2] != 0;
+        if (command == NK_CMD_SET_SETTING)
+        {
+            unsigned setting = nk_read_u16(sent.payload);
+            if (setting >= NK_SETTING_GENERATOR_SPEED && setting <= NK_SETTING_SNIPER_SPEED)
+                info.speeds[setting - NK_SETTING_GENERATOR_SPEED] =
+                    static_cast<uint8_t>(nk_read_u32(sent.payload + 2));
+            if (setting == NK_SETTING_STATIC_INTERVAL)
+                info.staticInterval = static_cast<int>(nk_read_u32(sent.payload + 2));
+            if (setting == NK_SETTING_WAVE_DELAY)
+                info.waveDelay = static_cast<int>(nk_read_u32(sent.payload + 2));
+        }
         if (command == NK_CMD_SET_KEY_COLOR)
         {
             nk_color_t color{};
@@ -447,8 +572,11 @@ void DeviceWorker::handle(const QByteArray &frame)
         emit settingsChanged(info.brightness, info.savedBrightness);
         if (command == NK_CMD_SAVE_SETTINGS)
         {
-            info.savedColors = info.colors;
-            info.savedMacros = info.macros;
+            info.savedWaveDelay      = info.waveDelay;
+            info.savedStaticInterval = info.staticInterval;
+            info.savedSpeeds         = info.speeds;
+            info.savedColors         = info.colors;
+            info.savedMacros         = info.macros;
             emit colorsConfirmed(info.colors, info.savedColors, info.dirty);
             saveRequested = false;
             emit saveFinished(true);

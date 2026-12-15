@@ -9,6 +9,14 @@ static usb_hid_status_t status = {.state = USB_HID_CONFIGURED, .session = 1};
 static usb_hid_result_t result = USB_HID_OK;
 static usb_hid_nkro_report_t sent;
 static unsigned calls;
+static uint16_t consumer;
+static unsigned consumer_calls;
+usb_hid_result_t usb_hid_send_consumer(uint16_t usage)
+{
+    ++consumer_calls;
+    consumer = usage;
+    return result;
+}
 usb_hid_status_t usb_hid_get_status(void) { return status; }
 usb_hid_result_t usb_hid_send_keys(const usb_hid_nkro_report_t *keys)
 {
@@ -103,8 +111,26 @@ static void active_link_policy(void)
     assert(!usb_keyboard_link_active(&s));
     assert(!usb_keyboard_link_active(NULL));
 }
+static void consumer_retry_and_session_release(void)
+{
+    result          = USB_HID_OK;
+    unsigned before = consumer_calls;
+    assert(usb_consumer_try_update(0, true) && consumer_calls == before);
+    result = USB_HID_QUEUE_FULL;
+    assert(!usb_consumer_try_update(USB_HID_CONSUMER_VOLUME_UP, true));
+    result = USB_HID_OK;
+    assert(usb_consumer_try_update(USB_HID_CONSUMER_VOLUME_UP, true));
+    assert(consumer == USB_HID_CONSUMER_VOLUME_UP);
+    before = consumer_calls;
+    assert(usb_consumer_try_update(USB_HID_CONSUMER_VOLUME_UP, true) && consumer_calls == before);
+    assert(usb_consumer_try_update(0, true) && !consumer);
+    before = consumer_calls;
+    ++status.session;
+    assert(usb_consumer_try_update(0, true) && consumer_calls == before);
+}
 int main(void)
 {
+    consumer_retry_and_session_release();
     active_link_policy();
     test_matrix_reports();
     test_caller_retry_suppression_and_session();

@@ -125,6 +125,227 @@ static void color_schema_migration(void)
         assert(nk_store_load(&t, &loaded) && equal(&loaded, done ? &wanted : &original));
     }
 }
+
+static void effect_schema_migration(void)
+{
+    flash_t base, trial;
+    reset(&base);
+    nk_configuration_t original, wanted, loaded;
+    nk_configuration_defaults(&original);
+    original.brightness          = 6;
+    original.keys[18].background = (nk_color_t){NK_COLOR_RANDOM, 0, 0, 0};
+    original.macros[0].id        = 987;
+    memcpy(original.macros[0].name, "Existing macro", 14);
+    original.macros[0].trigger  = 1;
+    original.macros[0].mode     = NK_MACRO_ONCE;
+    original.macros[0].count    = 2;
+    original.macros[0].steps[0] = (nk_macro_step_t){NK_MACRO_PRESS, 4, 0};
+    original.macros[0].steps[1] = (nk_macro_step_t){NK_MACRO_RELEASE, 4, 0};
+    uint8_t *b                  = base.bytes;
+    memcpy(b, "NKCF", 4);
+    nk_write_u16(b + 4, 2);
+    nk_write_u16(b + 6, NK_CONFIGURATION_V3_SIZE);
+    nk_write_u32(b + 8, 42);
+    nk_configuration_encode(b + 16, &original);
+    nk_write_u32(b + 12, ~fixture_crc(fixture_crc(UINT32_MAX, b, 12), b + 16, NK_CONFIGURATION_V3_SIZE));
+    memcpy(b + 2448, "COMMIT\1\0", 8);
+    nk_store_io_t io = port(&base);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &original));
+    wanted                     = original;
+    wanted.keys[18].background = (nk_color_t){
+        NK_COLOR_RAINBOW | (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) | (NK_DIRECTION_UP << NK_DIRECTION_SHIFT), 0,
+        0, 0};
+    wanted.keys[19].background.flags = NK_EFFECT_WAVE << NK_EFFECT_SHIFT;
+    wanted.keys[19].accent.flags     = NK_DIRECTION_LEFT << NK_DIRECTION_SHIFT;
+    for (unsigned cut = 0; cut <= NK_STORE_RECORD_SIZE / 8; ++cut)
+    {
+        trial           = base;
+        trial.budget    = (int)cut;
+        nk_store_io_t t = port(&trial);
+        bool done       = nk_store_save(&t, &wanted);
+        assert(nk_store_load(&t, &loaded) && equal(&loaded, done ? &wanted : &original));
+    }
+    assert(nk_store_save(&io, &wanted));
+    assert(nk_read_u16(base.bytes + NK_STORE_BANK_SIZE + 4) == 7);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+    unsigned writes = base.writes;
+    assert(nk_store_save(&io, &wanted) && writes == base.writes);
+}
+static void speed_schema_migration(void)
+{
+    flash_t base, trial;
+    reset(&base);
+    nk_configuration_t original, wanted, loaded;
+    nk_configuration_defaults(&original);
+    original.brightness = 6;
+    original.keys[18].background =
+        (nk_color_t){NK_COLOR_RAINBOW | (NK_EFFECT_WAVE << NK_EFFECT_SHIFT), 12, 34, 56};
+    original.macros[0].id       = 42;
+    original.macros[0].trigger  = 1;
+    original.macros[0].mode     = NK_MACRO_ONCE;
+    original.macros[0].count    = 1;
+    original.macros[0].steps[0] = (nk_macro_step_t){NK_MACRO_PRESS, 4, 0};
+    uint8_t encoded[NK_CONFIGURATION_SIZE];
+    nk_configuration_encode(encoded, &original);
+    uint8_t *b = base.bytes + NK_STORE_BANK_SIZE;
+    memcpy(b, "NKCF", 4);
+    nk_write_u16(b + 4, 3);
+    nk_write_u16(b + 6, NK_CONFIGURATION_V3_SIZE);
+    nk_write_u32(b + 8, 17);
+    memcpy(b + 16, encoded, NK_CONFIGURATION_V3_SIZE);
+    nk_write_u32(b + 12, ~fixture_crc(fixture_crc(UINT32_MAX, b, 12), b + 16, NK_CONFIGURATION_V3_SIZE));
+    memcpy(b + 2448, "COMMIT\1\0", 8);
+    nk_store_io_t io = port(&base);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &original));
+    wanted           = original;
+    wanted.speeds[0] = 1;
+    wanted.speeds[1] = 5;
+    for (unsigned cut = 0; cut <= NK_STORE_RECORD_SIZE / 8; ++cut)
+    {
+        trial           = base;
+        trial.budget    = (int)cut;
+        nk_store_io_t t = port(&trial);
+        bool done       = nk_store_save(&t, &wanted);
+        assert(nk_store_load(&t, &loaded) && equal(&loaded, done ? &wanted : &original));
+    }
+    assert(nk_store_save(&io, &wanted) && nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+    assert(nk_read_u16(base.bytes + 4) == 7);
+    unsigned writes = base.writes;
+    assert(nk_store_save(&io, &wanted) && writes == base.writes);
+}
+static void interval_schema_migration(void)
+{
+    flash_t base, trial;
+    reset(&base);
+    nk_configuration_t original, wanted, loaded;
+    nk_configuration_defaults(&original);
+    original.brightness          = 6;
+    original.speeds[0]           = 4;
+    original.speeds[1]           = 0;
+    original.keys[18].background = (nk_color_t){NK_COLOR_RANDOM, 0, 0, 0};
+    uint8_t bytes[NK_CONFIGURATION_SIZE];
+    nk_configuration_encode(bytes, &original);
+    memcpy(bytes + NK_CONFIGURATION_V3_SIZE, original.speeds, NK_SPEED_COUNT);
+    bytes[NK_CONFIGURATION_V4_SIZE] = original.static_rainbow_minutes;
+    bytes[NK_CONFIGURATION_V5_SIZE] = original.wave_delay_seconds;
+    uint8_t *b                      = base.bytes;
+    memcpy(b, "NKCF", 4);
+    nk_write_u16(b + 4, 4);
+    nk_write_u16(b + 6, NK_CONFIGURATION_V4_SIZE);
+    nk_write_u32(b + 8, 42);
+    memcpy(b + 16, bytes, NK_CONFIGURATION_V4_SIZE);
+    nk_write_u32(b + 12, ~fixture_crc(fixture_crc(UINT32_MAX, b, 12), b + 16, NK_CONFIGURATION_V4_SIZE));
+    memcpy(b + 2448, "COMMIT\1\0", 8);
+    nk_store_io_t io = port(&base);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &original));
+    wanted                        = original;
+    wanted.static_rainbow_minutes = 60;
+    for (unsigned cut = 0; cut <= NK_STORE_RECORD_SIZE / 8; ++cut)
+    {
+        trial           = base;
+        trial.budget    = (int)cut;
+        nk_store_io_t t = port(&trial);
+        bool done       = nk_store_save(&t, &wanted);
+        assert(nk_store_load(&t, &loaded) && equal(&loaded, done ? &wanted : &original));
+    }
+    assert(nk_store_save(&io, &wanted) && nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+    wanted.static_rainbow_minutes = 0;
+    assert(nk_store_save(&io, &wanted) && nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+    wanted.static_rainbow_minutes = 61;
+    assert(!nk_store_save(&io, &wanted));
+}
+static void cycle_schema_migration(void)
+{
+    flash_t base, trial;
+    reset(&base);
+    nk_configuration_t original, wanted, loaded;
+    nk_configuration_defaults(&original);
+    original.brightness             = 6;
+    original.speeds[0]              = 5;
+    original.static_rainbow_minutes = 17;
+    original.keys[18].background    = (nk_color_t){NK_COLOR_RAINBOW, 12, 34, 56};
+    uint8_t bytes[NK_CONFIGURATION_SIZE];
+    nk_configuration_encode(bytes, &original);
+    memcpy(bytes + NK_CONFIGURATION_V3_SIZE, original.speeds, NK_SPEED_COUNT);
+    bytes[NK_CONFIGURATION_V4_SIZE] = original.static_rainbow_minutes;
+    bytes[NK_CONFIGURATION_V5_SIZE] = original.wave_delay_seconds;
+    uint8_t *b                      = base.bytes;
+    memcpy(b, "NKCF", 4);
+    nk_write_u16(b + 4, 5);
+    nk_write_u16(b + 6, NK_CONFIGURATION_V5_SIZE);
+    nk_write_u32(b + 8, 42);
+    memcpy(b + 16, bytes, NK_CONFIGURATION_V5_SIZE);
+    nk_write_u32(b + 12, ~fixture_crc(fixture_crc(UINT32_MAX, b, 12), b + 16, NK_CONFIGURATION_V5_SIZE));
+    memcpy(b + 2448, "COMMIT\1\0", 8);
+    nk_store_io_t io = port(&base);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &original));
+    wanted                    = original;
+    wanted.wave_delay_seconds = 10;
+    for (unsigned cut = 0; cut <= NK_STORE_RECORD_SIZE / 8; ++cut)
+    {
+        trial           = base;
+        trial.budget    = (int)cut;
+        nk_store_io_t t = port(&trial);
+        bool done       = nk_store_save(&t, &wanted);
+        assert(nk_store_load(&t, &loaded) && equal(&loaded, done ? &wanted : &original));
+    }
+    assert(nk_store_save(&io, &wanted) && nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+    wanted.wave_delay_seconds = 11;
+    assert(!nk_store_save(&io, &wanted));
+}
+static void nine_slot_schema_migration(void)
+{
+    flash_t base, trial;
+    reset(&base);
+    nk_configuration_t original, wanted, loaded;
+    nk_configuration_defaults(&original);
+    original.brightness             = 6;
+    original.speeds[0]              = 5;
+    original.speeds[1]              = 2;
+    original.static_rainbow_minutes = 13;
+    original.wave_delay_seconds     = 3;
+    original.macros[2].id           = 82;
+    original.macros[2].trigger      = NK_MACRO_M3;
+    original.macros[2].mode         = NK_MACRO_ONCE;
+    original.macros[2].count        = 1;
+    original.macros[2].steps[0]     = (nk_macro_step_t){NK_MACRO_PRESS, 4, 0};
+    uint8_t encoded[NK_CONFIGURATION_SIZE];
+    nk_configuration_encode(encoded, &original);
+    memcpy(encoded + NK_CONFIGURATION_V3_SIZE, original.speeds, NK_SPEED_COUNT);
+    encoded[NK_CONFIGURATION_V4_SIZE] = original.static_rainbow_minutes;
+    encoded[NK_CONFIGURATION_V5_SIZE] = original.wave_delay_seconds;
+    uint8_t *b                        = base.bytes;
+    memcpy(b, "NKCF", 4);
+    nk_write_u16(b + 4, 6);
+    nk_write_u16(b + 6, NK_CONFIGURATION_V6_SIZE);
+    nk_write_u32(b + 8, 42);
+    memcpy(b + 16, encoded, NK_CONFIGURATION_V6_SIZE);
+    nk_write_u32(b + 12, ~fixture_crc(fixture_crc(UINT32_MAX, b, 12), b + 16, NK_CONFIGURATION_V6_SIZE));
+    memcpy(b + 2448, "COMMIT\1\0", 8);
+    nk_store_io_t io = port(&base);
+    assert(nk_store_load(&io, &loaded) && equal(&loaded, &original));
+    wanted = original;
+    for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i)
+    {
+        nk_macro_t *m = &wanted.macros[i];
+        m->id         = i + 1;
+        m->trigger    = i + 1;
+        m->mode       = NK_MACRO_ONCE;
+        m->count      = NK_MACRO_MAX_STEPS;
+        for (unsigned n = 0; n < m->count; ++n)
+            m->steps[n] = (nk_macro_step_t){n % 2 ? NK_MACRO_CONSUMER_RELEASE : NK_MACRO_CONSUMER_PRESS,
+                                            NK_MEDIA_VOLUME_UP, 0};
+    }
+    for (unsigned cut = 0; cut <= NK_STORE_RECORD_SIZE / 8; ++cut)
+    {
+        trial           = base;
+        trial.budget    = (int)cut;
+        nk_store_io_t t = port(&trial);
+        bool complete   = nk_store_save(&t, &wanted);
+        assert(nk_store_load(&t, &loaded) && equal(&loaded, complete ? &wanted : &original));
+    }
+    assert(nk_store_save(&io, &wanted) && nk_store_load(&io, &loaded) && equal(&loaded, &wanted));
+}
 static void journal(void)
 {
     flash_t base, trial;
@@ -236,7 +457,12 @@ int main(void)
 {
     legacy_validation();
     color_schema_migration();
+    effect_schema_migration();
+    speed_schema_migration();
+    interval_schema_migration();
+    cycle_schema_migration();
     journal();
+    nine_slot_schema_migration();
     lighting();
     puts(
         "Flash journal migration, interrupted writes, rollover, CRC recovery and two-color/random lighting "

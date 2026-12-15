@@ -2,6 +2,14 @@
 
 #include <string.h>
 
+#ifdef NK_STORE_RAM2
+#define STORE_SCRATCH __attribute__((section(".ram2"), aligned(8)))
+#else
+#define STORE_SCRATCH
+#endif
+/* Single foreground journal operation at a time; no interrupt may call this API. */
+static uint8_t record_buffer[NK_STORE_RECORD_SIZE] STORE_SCRATCH;
+static uint8_t encoded_buffer[NK_CONFIGURATION_SIZE] STORE_SCRATCH;
 static const uint8_t commit[8] = {'C', 'O', 'M', 'M', 'I', 'T', 1, 0};
 typedef struct
 {
@@ -20,7 +28,12 @@ static uint32_t crc_update(uint32_t crc, const uint8_t *p, size_t n)
 }
 static unsigned payload_size(unsigned schema)
 {
-    return schema == 1 ? NK_LIGHTING_CONFIGURATION_SIZE : NK_CONFIGURATION_SIZE;
+    return schema == 1   ? NK_LIGHTING_CONFIGURATION_SIZE
+           : schema < 4  ? NK_CONFIGURATION_V3_SIZE
+           : schema == 4 ? NK_CONFIGURATION_V4_SIZE
+           : schema == 5 ? NK_CONFIGURATION_V5_SIZE
+           : schema == 6 ? NK_CONFIGURATION_V6_SIZE
+                         : NK_CONFIGURATION_SIZE;
 }
 static unsigned data_size(unsigned schema) { return (16U + payload_size(schema) + 7U) & ~7U; }
 static uint32_t record_crc(const uint8_t *b)
@@ -35,18 +48,31 @@ static bool record_valid(const uint8_t *b, unsigned schema)
 }
 static bool decode_record(nk_configuration_t *out, const uint8_t *b, unsigned schema)
 {
-    if (schema == 2) return nk_configuration_decode(out, b + 16);
-    uint8_t extended[NK_CONFIGURATION_SIZE] = {0};
-    memcpy(extended, b + 16, NK_LIGHTING_CONFIGURATION_SIZE);
+    if (schema < 3)
+        for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
+            if ((b[17 + i * 8] | b[21 + i * 8]) & (uint8_t)~NK_COLOR_RANDOM) return false;
+    if (schema >= 7) return nk_configuration_decode(out, b + 16);
+    uint8_t *extended = encoded_buffer;
+    memset(extended, 0, NK_CONFIGURATION_SIZE);
+    /* The old lighting + three-slot prefix remains byte-for-byte unchanged. */
+    unsigned prefix = schema == 1 ? NK_LIGHTING_CONFIGURATION_SIZE : NK_CONFIGURATION_V3_SIZE;
+    memcpy(extended, b + 16, prefix);
+    if (schema >= 4)
+        memcpy(extended + NK_CONFIGURATION_MACROS_END, b + 16 + NK_CONFIGURATION_V3_SIZE, NK_SPEED_COUNT);
+    else
+        memset(extended + NK_CONFIGURATION_MACROS_END, NK_SPEED_DEFAULT, NK_SPEED_COUNT);
+    extended[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT] =
+        schema >= 5 ? b[16 + NK_CONFIGURATION_V4_SIZE] : NK_STATIC_INTERVAL_DEFAULT;
+    extended[NK_CONFIGURATION_MACROS_END + NK_SPEED_COUNT + 1] =
+        schema >= 6 ? b[16 + NK_CONFIGURATION_V5_SIZE] : 0;
     return nk_configuration_decode(out, extended);
 }
 static latest_t scan(const nk_store_io_t *io, nk_configuration_t *out)
 {
     latest_t last = {0};
-    uint8_t b[NK_STORE_RECORD_SIZE];
-    nk_configuration_t config;
+    uint8_t *b    = record_buffer;
     for (unsigned bank = 0; bank < 2; ++bank)
-        for (unsigned schema = 1; schema <= 2; ++schema)
+        for (unsigned schema = 1; schema <= 7; ++schema)
         {
             unsigned size = data_size(schema) + 8;
             for (unsigned slot = 0; slot < NK_STORE_BANK_SIZE / size; ++slot)
@@ -56,16 +82,16 @@ static latest_t scan(const nk_store_io_t *io, nk_configuration_t *out)
                     last.io_error = true;
                     return last;
                 }
-                if (!record_valid(b, schema) || !decode_record(&config, b, schema)) continue;
+                if (!record_valid(b, schema)) continue;
                 uint32_t generation = nk_read_u32(b + 8);
-                if (!last.found || (int32_t)(generation - last.generation) > 0)
+                if ((!last.found || (int32_t)(generation - last.generation) > 0) &&
+                    decode_record(out, b, schema))
                 {
                     last.found      = true;
                     last.bank       = bank;
                     last.slot       = slot;
                     last.schema     = schema;
                     last.generation = generation;
-                    if (out) *out = config;
                 }
             }
         }
@@ -118,22 +144,23 @@ bool nk_store_save(const nk_store_io_t *io, const nk_configuration_t *config)
     nk_configuration_t previous;
     latest_t last = scan(io, &previous);
     if (last.io_error) return false;
-    uint8_t b[NK_STORE_RECORD_SIZE], encoded[NK_CONFIGURATION_SIZE];
+    uint8_t *b = record_buffer, *encoded = encoded_buffer;
     nk_configuration_encode(encoded, config);
     if (last.found)
     {
         nk_configuration_encode(b + 16, &previous);
-        if (last.schema == 2 && !memcmp(b + 16, encoded, sizeof encoded)) return true;
+        if (last.schema == 7 && !memcmp(b + 16, encoded, NK_CONFIGURATION_SIZE)) return true;
     }
     unsigned bank = last.bank, slot = NK_STORE_SLOTS;
-    if (last.found && last.schema == 2)
+    if (last.found && last.schema == 7)
     {
         for (unsigned i = last.slot + 1; i < NK_STORE_SLOTS; ++i)
         {
-            if (!io->read(io->user, bank * NK_STORE_BANK_SIZE + i * NK_STORE_RECORD_SIZE, b, sizeof b))
+            if (!io->read(io->user, bank * NK_STORE_BANK_SIZE + i * NK_STORE_RECORD_SIZE, b,
+                          NK_STORE_RECORD_SIZE))
                 return false;
             bool blank = true;
-            for (unsigned j = 0; j < sizeof b; ++j)
+            for (unsigned j = 0; j < NK_STORE_RECORD_SIZE; ++j)
                 if (b[j] != 0xff) blank = false;
             if (blank)
             {
@@ -155,18 +182,18 @@ bool nk_store_save(const nk_store_io_t *io, const nk_configuration_t *config)
         if (!io->erase_bank(io->user, bank)) return false;
         slot = 0;
     }
-    memset(b, 0xff, sizeof b);
+    memset(b, 0xff, NK_STORE_RECORD_SIZE);
     memcpy(b, "NKCF", 4);
-    nk_write_u16(b + 4, 2);
+    nk_write_u16(b + 4, 7);
     nk_write_u16(b + 6, NK_CONFIGURATION_SIZE);
     nk_write_u32(b + 8, last.found ? last.generation + 1U : 1U);
-    memcpy(b + 16, encoded, sizeof encoded);
+    memcpy(b + 16, encoded, NK_CONFIGURATION_SIZE);
     nk_write_u32(b + 12, record_crc(b));
     uint32_t base = bank * NK_STORE_BANK_SIZE + slot * NK_STORE_RECORD_SIZE;
     for (unsigned i = 0; i < NK_STORE_DATA_SIZE; i += 8)
         if (!io->program(io->user, base + i, b + i)) return false;
     if (!io->program(io->user, base + NK_STORE_DATA_SIZE, commit)) return false;
-    return io->read(io->user, base, b, sizeof b) && record_valid(b, 2) &&
+    return io->read(io->user, base, b, NK_STORE_RECORD_SIZE) && record_valid(b, 7) &&
            nk_read_u32(b + 8) == (last.found ? last.generation + 1U : 1U) &&
-           !memcmp(b + 16, encoded, sizeof encoded);
+           !memcmp(b + 16, encoded, NK_CONFIGURATION_SIZE);
 }

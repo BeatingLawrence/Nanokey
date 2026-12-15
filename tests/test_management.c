@@ -208,7 +208,7 @@ static void key_colors_and_mode(void)
     assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.keys[0].background.r == 12);
     p.sequence   = 102;
     p.payload[7] = 1;
-    p.payload[1] = 2;
+    p.payload[1] = 0x80;
     assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE);
     p.sequence   = 103;
     p.payload[1] = NK_COLOR_RANDOM;
@@ -388,6 +388,119 @@ static void macro_protocol(void)
     p.payload[2] = 1;
     assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.macros[0].id == 42);
 }
+
+static void effect_protocol(void)
+{
+    nk_settings_t s;
+    init_settings(&s, 4, "test");
+    nk_packet_t hello = exchange(&s, request(NK_CMD_HELLO, 1));
+    assert((hello.payload[5] & NK_CAP_EFFECTS) && hello.payload[53] == NK_COLOR_FORMAT);
+    nk_packet_t p = request(NK_CMD_SET_KEY_COLOR, 2);
+    p.length      = 8;
+    p.payload[0]  = NK_BACKGROUND;
+    p.payload[1] =
+        NK_COLOR_RAINBOW | (NK_EFFECT_SNIPER << NK_EFFECT_SHIFT) | (NK_DIRECTION_LEFT << NK_DIRECTION_SHIFT);
+    p.payload[2] = 12;
+    p.payload[5] = 2;
+    p.payload[6] = 0;
+    p.payload[7] = 91;
+    assert(exchange(&s, p).status == NK_STATUS_OK);
+    assert(s.current.keys[0].background.flags == p.payload[1] && s.current.keys[0].background.r == 12);
+    nk_color_t before = s.current.keys[0].accent;
+    ++p.sequence;
+    p.payload[0] = NK_ACCENT;
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE &&
+           nk_color_equal(before, s.current.keys[0].accent));
+    ++p.sequence;
+    p.payload[1] = NK_COLOR_RANDOM | (NK_DIRECTION_UP << NK_DIRECTION_SHIFT);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.keys[0].accent.flags == p.payload[1]);
+    ++p.sequence;
+    p.payload[0] = NK_BACKGROUND;
+    p.payload[1] = 3 << NK_EFFECT_SHIFT;
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE);
+    ++p.sequence;
+    p.payload[1] = NK_COLOR_RANDOM | NK_COLOR_RAINBOW;
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE);
+    assert(exchange(&s, request(NK_CMD_SAVE_SETTINGS, 8)).status == NK_STATUS_OK);
+    assert(!nk_settings_dirty(&s) && s.saved.keys[0].background.flags == s.current.keys[0].background.flags);
+}
+static void speed_protocol(void)
+{
+    nk_settings_t s;
+    init_settings(&s, 4, "test");
+    nk_packet_t hello = exchange(&s, request(NK_CMD_HELLO, 1));
+    assert(hello.payload[5] & NK_CAP_SPEEDS);
+    nk_packet_t p = exchange(&s, request(NK_CMD_GET_SPEEDS, 2));
+    assert(p.length == 4 && p.payload[0] == 3 && p.payload[1] == 3 && p.payload[2] == 3 && p.payload[3] == 3);
+    p = set_request(3, 6);
+    nk_write_u16(p.payload, NK_SETTING_GENERATOR_SPEED);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.speeds[0] == 6 && s.saved.speeds[0] == 3 &&
+           nk_settings_dirty(&s));
+    p = set_request(4, 0);
+    nk_write_u16(p.payload, NK_SETTING_SNIPER_SPEED);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.speeds[1] == 0);
+    p = set_request(5, 7);
+    nk_write_u16(p.payload, NK_SETTING_GENERATOR_SPEED);
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.speeds[0] == 6);
+    p = set_request(6, UINT32_MAX);
+    nk_write_u16(p.payload, NK_SETTING_SNIPER_SPEED);
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.speeds[1] == 0);
+    p        = request(NK_CMD_GET_SPEEDS, 7);
+    p.length = 1;
+    assert(exchange(&s, p).status == NK_STATUS_BAD_REQUEST);
+    assert(nk_settings_set_brightness(&s, 8) && nk_settings_save_brightness(&s));
+    assert(s.saved.speeds[0] == 3 && s.saved.speeds[1] == 3); /* Fn brightness never saves previews. */
+    assert(exchange(&s, request(NK_CMD_SAVE_SETTINGS, 8)).status == NK_STATUS_OK && !nk_settings_dirty(&s));
+    p = exchange(&s, request(NK_CMD_GET_SPEEDS, 9));
+    assert(p.payload[0] == 6 && p.payload[1] == 0 && p.payload[2] == 6 && p.payload[3] == 0);
+}
+static void static_interval_protocol(void)
+{
+    nk_settings_t s;
+    init_settings(&s, 4, "test");
+    nk_packet_t p = exchange(&s, request(NK_CMD_GET_STATIC_INTERVAL, 1));
+    assert(p.length == 2 && p.payload[0] == 1 && p.payload[1] == 1);
+    p = set_request(2, 60);
+    nk_write_u16(p.payload, NK_SETTING_STATIC_INTERVAL);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.static_rainbow_minutes == 60 &&
+           s.saved.static_rainbow_minutes == 1);
+    p = set_request(3, 61);
+    nk_write_u16(p.payload, NK_SETTING_STATIC_INTERVAL);
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.static_rainbow_minutes == 60);
+    assert(nk_settings_set_brightness(&s, 8) && nk_settings_save_brightness(&s));
+    assert(s.saved.static_rainbow_minutes == 1 && nk_settings_dirty(&s));
+    p        = request(NK_CMD_GET_STATIC_INTERVAL, 4);
+    p.length = 1;
+    assert(exchange(&s, p).status == NK_STATUS_BAD_REQUEST);
+    p = set_request(5, 0);
+    nk_write_u16(p.payload, NK_SETTING_STATIC_INTERVAL);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.static_rainbow_minutes == 0);
+    assert(exchange(&s, request(NK_CMD_SAVE_SETTINGS, 6)).status == NK_STATUS_OK && !nk_settings_dirty(&s));
+    p = exchange(&s, request(NK_CMD_GET_STATIC_INTERVAL, 7));
+    assert(!p.payload[0] && !p.payload[1]);
+}
+static void wave_delay_protocol(void)
+{
+    nk_settings_t s;
+    init_settings(&s, 4, "test");
+    nk_packet_t p = exchange(&s, request(NK_CMD_GET_WAVE_DELAY, 1));
+    assert(p.length == 2 && !p.payload[0] && !p.payload[1]);
+    p = set_request(2, 10);
+    nk_write_u16(p.payload, NK_SETTING_WAVE_DELAY);
+    assert(exchange(&s, p).status == NK_STATUS_OK && s.current.wave_delay_seconds == 10 &&
+           !s.saved.wave_delay_seconds);
+    p = set_request(3, 11);
+    nk_write_u16(p.payload, NK_SETTING_WAVE_DELAY);
+    assert(exchange(&s, p).status == NK_STATUS_OUT_OF_RANGE && s.current.wave_delay_seconds == 10);
+    assert(nk_settings_set_brightness(&s, 8) && nk_settings_save_brightness(&s) &&
+           !s.saved.wave_delay_seconds);
+    p        = request(NK_CMD_GET_WAVE_DELAY, 4);
+    p.length = 1;
+    assert(exchange(&s, p).status == NK_STATUS_BAD_REQUEST);
+    assert(exchange(&s, request(NK_CMD_SAVE_SETTINGS, 5)).status == NK_STATUS_OK && !nk_settings_dirty(&s));
+    p = exchange(&s, request(NK_CMD_GET_WAVE_DELAY, 6));
+    assert(p.payload[0] == 10 && p.payload[1] == 10);
+}
 int main(void)
 {
     codec();
@@ -397,6 +510,10 @@ int main(void)
     mode_transport_events();
     dfu_command_and_ack();
     macro_protocol();
+    effect_protocol();
+    speed_protocol();
+    static_interval_protocol();
+    wave_delay_protocol();
     puts("Protocol framing, validation, RAM preview, persistence, duplicate retry and USB recovery passed");
     return 0;
 }

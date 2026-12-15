@@ -1,6 +1,7 @@
 #include "hal.h"
 
 #include "Drivers/STM32L4xx_HAL_Driver/Inc/stm32l4xx_hal.h"
+#include "ledmatrix.h"
 #include "stm32l4xx_hal_i2c.h"
 #include "stm32l4xx_hal_pcd.h"
 #include "stm32l4xx_hal_rng.h"
@@ -50,7 +51,7 @@ void pauseUntil(uint32_t prevTicks, uint32_t minimum)
 {
     while ((HAL_GetTick() - prevTicks) < minimum)
     {
-        asm volatile("nop" ::: "memory");
+        __WFI();
     }
 }
 
@@ -81,6 +82,34 @@ bool i2cWriteReg(uint8_t reg, uint8_t data)
 }
 
 void i2cSelectBank(uint8_t bank) { i2cWriteReg(0xFD, bank); }
+
+/* Only LED output owns I2C1 after startup. USB has a higher IRQ priority. */
+bool i2cWriteAsync(uint8_t addr, const uint8_t* bytes, unsigned count)
+{
+    return HAL_I2C_Master_Transmit_IT(_setup.i2ch, (uint16_t)addr << 1, (uint8_t*)bytes, (uint16_t)count) ==
+           HAL_OK;
+}
+void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef* h)
+{
+    if (h == _setup.i2ch) ledMatrixTransferComplete(true);
+}
+void HAL_I2C_ErrorCallback(I2C_HandleTypeDef* h)
+{
+    if (h == _setup.i2ch) ledMatrixTransferComplete(false);
+}
+void i2cStopAsync(void)
+{
+    HAL_NVIC_DisableIRQ(I2C1_EV_IRQn);
+    HAL_NVIC_DisableIRQ(I2C1_ER_IRQn);
+    HAL_I2C_DeInit(_setup.i2ch);
+    HAL_NVIC_ClearPendingIRQ(I2C1_EV_IRQn);
+    HAL_NVIC_ClearPendingIRQ(I2C1_ER_IRQn);
+}
+void i2cResetAsync(void)
+{
+    i2cStopAsync();
+    HAL_I2C_Init(_setup.i2ch);
+}
 
 //========================RANDOM============================
 
@@ -348,6 +377,7 @@ void JumpToBootloader(void)
     writePin(LED_CAPS, false);
     writePin(LED_BT, false);
     writePin(LED_BATLOW, false);
+    stopLedMatrix();
     /* Detach while the time base still runs so the host sees a real disconnect. */
     usb_hid_shutdown();
     delayms(20);

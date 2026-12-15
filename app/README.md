@@ -137,8 +137,9 @@ application clients do not compete for the same response stream.
 
 Save settings lives in the footer outside the brightness panel and saves all
 pending brightness/color edits. Reset colors previews white backgrounds and red
-accents on every key, clears random flags and leaves brightness unchanged. It
-does not save; Save settings persists the reset.
+accents and the Nanokey effect on every key. It clears Random/Rainbow and
+all effect/direction overrides, leaving brightness unchanged. It does not save;
+Save settings persists the reset.
 
 Go to DFU sends the dedicated ENTER_DFU command, without implicitly saving edits.
 The button requires firmware 0.4.0 with the DFU capability advertised in HELLO;
@@ -207,12 +208,15 @@ QSaveFile; a malformed existing library is left unchanged and editing disabled.
 Definitions have stable 32-bit IDs, printable ASCII names up to 16 characters,
 Once/Loop/Continuous mode and at most 128 blocks. Add Press, Release and Wait,
 change their key/duration, reorder or remove blocks. Wait supports 1..65535 ms.
-Only keyboard keys/modifiers are actions; multimedia/system/macro triggers are not.
+Keyboard keys, modifiers and the seven named Media actions can be pressed and
+released. Wait remains a separate timed block; system controls and macro triggers
+are not actions.
 
-Create and edit definitions offline. Disabled means no trigger. Assigning M1/M2/M3
-replaces that trigger's previous assignment; each trigger invokes at most one
-macro. The library has no three-definition limit: only three assignments are
-uploaded. Draft mappings are stored per keyboard serial and survive closing the
+Create and edit definitions offline. Disabled means no trigger. Assign M1/M2/M3,
+Fn+M1/M2/M3 or Shift+M1/M2/M3. Each of the nine trigger combinations invokes at
+most one macro, and assigning it replaces its previous assignment. Each macro
+has at most one trigger. The library is not limited to nine definitions; only
+the nine active assignments are uploaded. Draft mappings are stored per keyboard serial and survive closing the
 app without saving to the keyboard. Delete removes a local definition and its
 assignments; Save settings removes it from the keyboard if it was assigned.
 
@@ -228,8 +232,9 @@ Once plays once. Loop toggles on/off with successive trigger presses. Continuous
 loops until the trigger is released. Starting another macro stops the old one.
 Playback releases its held keys on stop and merges with physical typing. The USB
 engine waits through backpressure instead of losing rapid presses/releases.
-Macro playback requires firmware 0.5.0. The optional physical transport check is
-`nanokey_hid_smoke --exercise-macros`, which saves a temporary F24 macro and then
+The current editor requires firmware 0.10.0 / HELLO format 5 for macro upload;
+older firmware retains lighting controls and local definitions. The optional physical transport check is
+`nanokey_hid_smoke --exercise-macros`, which saves a temporary Consumer Control macro and then
 restores the original RAM and saved configuration; run it with the GUI closed.
 
 In USB mode, suspended, disconnected, failed or unpowered links darken the keys,
@@ -255,3 +260,117 @@ Duplicate inserts exact copies in their original order immediately after the
 last selected block and selects the new copies. It is disabled if the result
 would exceed 128 blocks. Remove and the arrow buttons act on the whole selection.
 Edits remain in the local library until Save settings uploads assigned macros.
+
+
+## Lighting effects (app 0.5.1 / firmware 0.6.1)
+
+Select one or more keys, then use **Change effect** to assign Nanokey, Wave or
+Sniper. Its single Direction field is enabled only for Wave. **Change background**
+contains the RGB picker, **Static rainbow** and **Dynamic rainbow** checkboxes.
+The two modes are exclusive; either disables the RGB picker. Clearing both
+re-enables RGB selection. Dynamic rainbow enables its Direction field in that
+dialog. **Change accent** continues to offer RGB or Random.
+
+Static rainbow assigns a saturated random background per key. The Lighting panel's interval slider applies to all static rainbow keys:
+Off or 1..60 real minutes, default 1. It is enabled when the firmware supports
+intervals, independently of key selection. Dynamic rainbow moves with the Effects speed generator. Both background
+modes combine with any key effect. Sniper starts only from a Sniper key and
+propagates its accent across the same row.
+
+Mixed selections retain unrelated effect and direction bits when changing a
+color. The effect dialog shows mixed values explicitly. **Reset colors** restores
+white backgrounds, red accents and the Nanokey effect across the entire keyboard,
+clearing Random/Rainbow flags and all effect/direction overrides. Edits preview immediately; only **Save
+settings** persists them. The protocol and journal handle colors/effects/macros
+as one configuration, including explicit storage-error feedback.
+
+The app still connects to older color-format-1 firmware for its existing controls;
+new effect controls stay disabled until firmware 0.6.0 is installed.
+See [lighting.md](../lighting.md) for timing, resource bounds and flash migration.
+
+With the app closed, `nanokey_hid_smoke --exercise-effects` previews a mixed
+Rainbow/Sniper/Wave configuration, checks RAM isolation, saves and reads it back,
+then restores the original RAM and saved snapshots. This checks the physical
+HID path and journal; visual propagation still requires pressing keys and
+observing the LEDs.
+
+
+## Generator speeds (app 0.6.0 / firmware 0.7.0)
+
+The Lighting panel has two independent global controls: **Effects speed** for
+Rainbow, Wave and Nanokey, and **Sniper speed** for reactive pulses. Both offer
+1/8×, 1/4×, 1/2×, 1×, 2×, 4× and 8×. Directional fields remain synchronized at
+every rate. Changing a rate preserves phase rather than restarting an animation.
+Edits preview immediately; Save settings persists both rates with the rest of the
+configuration. Reset colors keeps the selected rates. Old firmware without the
+speed capability keeps these controls disabled.
+
+With the app closed, `nanokey_hid_smoke --exercise-speeds` checks RAM preview,
+save/readback and restoration of both initial current and saved configurations.
+
+
+The Effects dialog uses one **Direction** field for Wave. Background source
+selection and Dynamic rainbow's Direction are in Change background. Mixed Wave
+directions are preserved until explicitly edited.
+
+## Static rainbow interval (app 0.7.0 / firmware 0.8.0)
+
+The Lighting panel's **Static rainbow interval** slider has Off and 1..60 minute
+values. Moving it previews the interval; Save settings persists it. In app 0.8.1
+it sits in the left column below Brightness and Sniper speed, alongside the other
+global sliders, rather than in the background dialog. Periodic hue refresh is handled by firmware and generates no periodic
+application traffic. The checkbox replaces the old Random color label for
+backgrounds; accent random-on-press is unchanged. The app preserves compatibility
+with old color formats, disabling interval editing where unavailable.
+
+With the app closed, `nanokey_hid_smoke --exercise-interval` checks preview,
+explicit save/readback and restoration of the original full configuration.
+
+
+## Compact lighting controls (app 0.8.0 / firmware 0.9.0)
+
+The Lighting panel uses two columns of compact sliders: **Brightness**,
+**Effects speed**, **Sniper speed**, **Wave delay**, and (from app 0.8.1)
+**Static rainbow interval** on the third row, left aligned. Speed sliders
+retain seven power-of-two steps from 1/8× to 8×. Numeric values use small text.
+
+Wave delay is 0..10 real seconds. At the end of each Wave cycle, its four
+directions pause together before restarting. From firmware 0.9.1,
+Wave exits the board completely before pausing and then re-enters from its
+original side. Wave keys show only their background during the pause. From app 0.8.2 and
+firmware 0.9.2, the control is named Wave delay and affects Wave alone; Dynamic
+rainbow runs continuously, including on Wave keys.
+Effects speed changes traversal duration, leaving the pause in real seconds.
+Reactive Nanokey fades, Sniper and Static rainbow refresh continue during it.
+Preview is immediate; Save settings persists it. Reset colors keeps the delay.
+Older firmware remains supported with the delay slider disabled.
+
+With the app closed, `nanokey_hid_smoke --exercise-wave-delay` checks preview,
+explicit save/readback and restoration of the original RAM and saved settings.
+
+
+## Multimedia and modifier triggers (app 0.9.0 / firmware 0.10.0)
+
+The key selector begins with modifiers and named **Media: Play / Pause**,
+**Media: Volume up**, **Media: Volume down**, **Media: Mute**, **Media: Next track**,
+**Media: Previous track**, **Media: Stop**. These route to the Consumer Control
+endpoint, independently of Boot/NKRO. The visible actions remain Press, Release,
+Wait: choosing a Media key encodes the appropriate Consumer action automatically.
+For a tap, add Press Media: Volume up and Release Media: Volume up; Once also
+releases any held keys when it finishes. Standard Keyboard-page usages retain
+names such as Execute (0x74) and Volume up (keyboard), keeping the two pages clear.
+Reserved usages are excluded from new choices; existing reserved values remain
+visible explicitly so editing a library never silently changes their meaning.
+
+Select Fn or Shift before pressing M1/M2/M3. The binding is latched at M-key down;
+changing modifiers while held does not switch macros. Fn takes priority over
+Shift. Continuous playback follows the physical M-key lifetime of that binding.
+Shift remains an ordinary physical modifier for keyboard actions; Fn does not
+suppress the output of the macro it starts.
+
+Local library schema 2 stores nine assignments per serial. Version-1 libraries
+with three assignments load without losing IDs, names, definitions or pending
+mappings; six new entries start disabled. Writes remain atomic through QSaveFile.
+Save settings uploads the assigned set and persists it with all other settings
+through the existing flash journal and storage-error response. The PC library
+continues to retain every disabled definition.

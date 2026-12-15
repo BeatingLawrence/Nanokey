@@ -1,7 +1,12 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -17,6 +22,13 @@
 #include "keyboardpreview.h"
 #include "macropanel.h"
 
+static QString speedText(int value)
+{
+    static const QStringList labels{QStringLiteral("1/8×"), QStringLiteral("1/4×"), QStringLiteral("1/2×"),
+                                    QStringLiteral("1×"),   QStringLiteral("2×"),   QStringLiteral("4×"),
+                                    QStringLiteral("8×")};
+    return labels.value(value);
+}
 static QLabel *text(const QString &value, const char *name = nullptr)
 {
     auto *label = new QLabel(value);
@@ -28,8 +40,8 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
 {
     setWindowTitle(QStringLiteral("NanoKey · Control"));
     setWindowIcon(QIcon(QStringLiteral(":/brand/keyboard.png")));
-    setMinimumSize(780, 710);
-    resize(860, 780);
+    setMinimumSize(780, 860);
+    resize(860, 860);
     setStyleSheet(QStringLiteral(R"(
         QMainWindow, QWidget#root { background: #10151e; }
         QWidget { color: #e8edf5; font-size: 13px; }
@@ -38,7 +50,7 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
         QLabel#eyebrow { color: #8d9bad; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }
         QLabel#title { font-size: 19px; font-weight: 600; }
         QLabel#muted, QLabel#saveStatus { color: #9aa8bb; }
-        QLabel#number { font-size: 30px; font-weight: 600; color: #a4f5d2; }
+        QLabel[controlValue="true"] { font-size: 15px; font-weight: 600; color: #a4f5d2; }
         QLabel#connectionError, QLabel#operationError { color: #ffb6ad; }
         QFrame#card { background: #1a2230; border: 1px solid #2a3545; border-radius: 16px; }
         QLabel#badge { background: #293443; color: #a9b5c5; border-radius: 12px; padding: 6px 12px; font-size: 11px; font-weight: 600; }
@@ -140,6 +152,10 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
     accentButton->setObjectName(QStringLiteral("accentButton"));
     colorActions->addWidget(backgroundButton);
     colorActions->addWidget(accentButton);
+    effectButton = new QPushButton(QStringLiteral("Change effect"));
+    effectButton->setObjectName(QStringLiteral("effectButton"));
+    colorActions->addWidget(effectButton);
+    connect(effectButton, &QPushButton::clicked, this, &MainWindow::editSelectionEffect);
     deviceLayout->addLayout(colorActions);
     connect(backgroundButton, &QPushButton::clicked, this, [this] { editSelectionColor(NK_BACKGROUND); });
     connect(accentButton, &QPushButton::clicked, this, [this] { editSelectionColor(NK_ACCENT); });
@@ -161,13 +177,17 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
                 QMenu menu(this);
                 auto *background = menu.addAction(QStringLiteral("Change background"));
                 auto *accent     = menu.addAction(QStringLiteral("Change accent"));
+                auto *effect     = menu.addAction(QStringLiteral("Change effect"));
                 background->setEnabled(backgroundButton->isEnabled());
                 accent->setEnabled(accentButton->isEnabled());
+                effect->setEnabled(effectButton->isEnabled());
                 auto *chosen = menu.exec(position);
                 if (chosen == background)
                     editSelectionColor(NK_BACKGROUND);
                 else if (chosen == accent)
                     editSelectionColor(NK_ACCENT);
+                else if (chosen == effect)
+                    editSelectionEffect();
             });
     lightingTabLayout->addWidget(deviceCard, 1);
 
@@ -177,24 +197,99 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
         "QFrame#brightnessCard {background:#1a2230; border:1px solid #2a3545; border-radius:16px;}"));
     auto *lightingLayout = new QVBoxLayout(lighting);
     lightingLayout->setContentsMargins(24, 20, 24, 20);
-    auto *lightingHeader = new QHBoxLayout;
-    lightingHeader->addWidget(text(QStringLiteral("Brightness"), "title"));
-    lightingHeader->addStretch();
-    level = text(QStringLiteral("02 / 10"), "number");
-    lightingHeader->addWidget(level);
-    lightingLayout->addLayout(lightingHeader);
-    slider = new QSlider(Qt::Horizontal);
-    slider->setObjectName(QStringLiteral("brightnessSlider"));
-    slider->setAccessibleName(QStringLiteral("Keyboard brightness"));
-    slider->setFixedHeight(32);
-    slider->setRange(NK_BRIGHTNESS_MIN, NK_BRIGHTNESS_MAX);
-    slider->setValue(2);
-    lightingLayout->addWidget(slider);
-    auto *scale = new QHBoxLayout;
-    scale->addWidget(text(QStringLiteral("1"), "eyebrow"));
-    scale->addStretch();
-    scale->addWidget(text(QStringLiteral("10"), "eyebrow"));
-    lightingLayout->addLayout(scale);
+    auto *controls = new QGridLayout;
+    controls->setHorizontalSpacing(28);
+    controls->setVerticalSpacing(14);
+    auto addControl = [&](const QString &title, const QString &id, int min, int max, int value,
+                          QLabel *&indicator, int row, int column, const QString &low, const QString &high)
+    {
+        auto *box = new QVBoxLayout;
+        box->setSpacing(4);
+        auto *header = new QHBoxLayout;
+        header->addWidget(text(title, "muted"));
+        header->addStretch();
+        indicator = text(QString(), "controlValue");
+        indicator->setObjectName(id + QStringLiteral("Value"));
+        indicator->setProperty("controlValue", true);
+        header->addWidget(indicator);
+        box->addLayout(header);
+        auto *control = new QSlider(Qt::Horizontal);
+        control->setObjectName(id);
+        control->setAccessibleName(title);
+        control->setRange(min, max);
+        control->setValue(value);
+        control->setFixedHeight(24);
+        box->addWidget(control);
+        auto *scale = new QHBoxLayout;
+        scale->addWidget(text(low, "eyebrow"));
+        scale->addStretch();
+        scale->addWidget(text(high, "eyebrow"));
+        box->addLayout(scale);
+        controls->addLayout(box, row, column);
+        return control;
+    };
+    slider = addControl(QStringLiteral("Brightness"), QStringLiteral("brightnessSlider"), NK_BRIGHTNESS_MIN,
+                        NK_BRIGHTNESS_MAX, 2, level, 0, 0, QStringLiteral("1"), QStringLiteral("10"));
+    level->setText(QStringLiteral("2 / 10"));
+    for (unsigned i = 0; i < NK_SPEED_COUNT; ++i)
+    {
+        auto *control = speedControls[i] = addControl(
+            i == NK_SPEED_GENERATORS ? QStringLiteral("Effects speed") : QStringLiteral("Sniper speed"),
+            i == NK_SPEED_GENERATORS ? QStringLiteral("generatorSpeed") : QStringLiteral("sniperSpeed"),
+            NK_SPEED_MIN, NK_SPEED_MAX, NK_SPEED_DEFAULT, speedValues[i], i == NK_SPEED_GENERATORS ? 0 : 1,
+            i == NK_SPEED_GENERATORS ? 1 : 0, QStringLiteral("1/8×"), QStringLiteral("8×"));
+        speedValues[i]->setText(speedText(NK_SPEED_DEFAULT));
+        control->setToolTip(i == NK_SPEED_GENERATORS
+                                ? QStringLiteral("Shared speed for Rainbow, Wave and Nanokey.")
+                                : QStringLiteral("Speed of reactive Sniper pulses."));
+        connect(control, &QSlider::valueChanged, this,
+                [this, i](int value)
+                {
+                    speedValues[i]->setText(speedText(value));
+                    if (!connected || saving || enteringDfu || !speedsAvailable) return;
+                    unsaved = true;
+                    setSaveStatus(QStringLiteral("Unsaved changes"));
+                    message->hide();
+                    emit speedRequested(static_cast<int>(i), value);
+                    refresh();
+                });
+    }
+    waveDelaySlider =
+        addControl(QStringLiteral("Wave delay"), QStringLiteral("waveDelay"), 0, NK_WAVE_DELAY_MAX, 0,
+                   waveDelayValue, 1, 1, QStringLiteral("0 s"), QStringLiteral("10 s"));
+    waveDelayValue->setText(QStringLiteral("0 s"));
+    waveDelaySlider->setToolTip(QStringLiteral("Pause after each complete Wave pass; Rainbow keeps moving."));
+    connect(waveDelaySlider, &QSlider::valueChanged, this,
+            [this](int value)
+            {
+                waveDelayValue->setText(QStringLiteral("%1 s").arg(value));
+                if (!connected || saving || enteringDfu || !waveDelayAvailable) return;
+                unsaved = true;
+                setSaveStatus(QStringLiteral("Unsaved changes"));
+                message->hide();
+                emit waveDelayRequested(value);
+                refresh();
+            });
+    staticIntervalSlider =
+        addControl(QStringLiteral("Static rainbow interval"), QStringLiteral("staticInterval"), 0,
+                   NK_STATIC_INTERVAL_MAX, NK_STATIC_INTERVAL_DEFAULT, staticIntervalValue, 2, 0,
+                   QStringLiteral("Off"), QStringLiteral("60 min"));
+    staticIntervalValue->setText(QStringLiteral("%1 min").arg(NK_STATIC_INTERVAL_DEFAULT));
+    staticIntervalSlider->setToolTip(
+        QStringLiteral("Time between color changes for all Static rainbow keys."));
+    connect(
+        staticIntervalSlider, &QSlider::valueChanged, this,
+        [this](int value)
+        {
+            staticIntervalValue->setText(value ? QStringLiteral("%1 min").arg(value) : QStringLiteral("Off"));
+            if (!connected || saving || enteringDfu || !staticIntervalAvailable) return;
+            unsaved = true;
+            setSaveStatus(QStringLiteral("Unsaved changes"));
+            message->hide();
+            emit staticIntervalRequested(value);
+            refresh();
+        });
+    lightingLayout->addLayout(controls);
     lightingTabLayout->addWidget(lighting);
 
     auto *settingsActions = new QWidget;
@@ -234,7 +329,7 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
             [this]
             {
                 if (!connected || saving || enteringDfu) return;
-                colors = defaultKeyColors();
+                resetKeyColors(colors);
                 preview->setColors(colors);
                 unsaved = true;
                 setSaveStatus(QStringLiteral("Unsaved changes"));
@@ -259,7 +354,7 @@ MainWindow::MainWindow(QWidget *parent, QString macroLibraryPath)
     connect(slider, &QSlider::valueChanged, this,
             [this]
             {
-                level->setText(QStringLiteral("%1 / 10").arg(slider->value(), 2, 10, QChar('0')));
+                level->setText(QStringLiteral("%1 / 10").arg(slider->value()));
                 if (connected && !saving)
                 {
                     unsaved = true;
@@ -316,8 +411,15 @@ void MainWindow::setConnection(int state, const QString &detail)
 }
 void MainWindow::setDevice(const DeviceInfo &info)
 {
-    dfuAvailable    = info.dfuAvailable;
-    macrosAvailable = info.macrosAvailable;
+    waveDelayAvailable = info.waveDelayAvailable;
+    setWaveDelay(info.waveDelay);
+    staticIntervalAvailable = info.staticIntervalAvailable;
+    setStaticInterval(info.staticInterval);
+    speedsAvailable = info.speedsAvailable;
+    setSpeeds(info.speeds[0], info.speeds[1]);
+    effectsAvailable = info.effectsAvailable;
+    dfuAvailable     = info.dfuAvailable;
+    macrosAvailable  = info.macrosAvailable;
     macroPanel->setDevice(info.serial, info.savedMacros, info.macrosAvailable);
     lastAssignedMacros = macroBytes(macroPanel->assignedMacros());
     model->setText(info.model);
@@ -328,14 +430,36 @@ void MainWindow::setDevice(const DeviceInfo &info)
     slider->setRange(info.minimum, info.maximum);
     slider->setValue(info.brightness);
     savedValue = info.savedBrightness;
-    unsaved    = info.dirty || info.brightness != savedValue ||
+    unsaved    = info.dirty || info.brightness != savedValue || info.speeds != info.savedSpeeds ||
+                 info.waveDelay != info.savedWaveDelay || info.staticInterval != info.savedStaticInterval ||
                  (macrosAvailable && lastAssignedMacros != macroBytes(info.savedMacros));
     colors     = info.colors;
     preview->setColors(colors);
     setSaveStatus(unsaved ? QStringLiteral("Unsaved changes") : QStringLiteral("Changes saved"));
-    level->setText(QStringLiteral("%1 / 10").arg(slider->value(), 2, 10, QChar('0')));
+    level->setText(QStringLiteral("%1 / 10").arg(slider->value()));
     message->hide();
     refresh();
+}
+void MainWindow::setWaveDelay(int seconds)
+{
+    const QSignalBlocker blocker(waveDelaySlider);
+    waveDelaySlider->setValue(seconds);
+    waveDelayValue->setText(QStringLiteral("%1 s").arg(seconds));
+}
+void MainWindow::setStaticInterval(int minutes)
+{
+    const QSignalBlocker blocker(staticIntervalSlider);
+    staticIntervalSlider->setValue(minutes);
+    staticIntervalValue->setText(minutes ? QStringLiteral("%1 min").arg(minutes) : QStringLiteral("Off"));
+}
+void MainWindow::setSpeeds(int generators, int sniper)
+{
+    const QSignalBlocker commonBlocker(speedControls[NK_SPEED_GENERATORS]);
+    const QSignalBlocker sniperBlocker(speedControls[NK_SPEED_SNIPER]);
+    speedControls[NK_SPEED_GENERATORS]->setValue(generators);
+    speedValues[NK_SPEED_GENERATORS]->setText(speedText(generators));
+    speedControls[NK_SPEED_SNIPER]->setValue(sniper);
+    speedValues[NK_SPEED_SNIPER]->setText(speedText(sniper));
 }
 void MainWindow::setSettings(int brightness, int savedBrightness)
 {
@@ -377,27 +501,33 @@ void MainWindow::editSelectionColor(int layer)
         layer == NK_BACKGROUND ? colors[indices.front()].background : colors[indices.front()].accent;
     ColorDialog dialog(
         layer == NK_BACKGROUND ? QStringLiteral("Change background") : QStringLiteral("Change accent"),
-        initial, this);
+        initial, this, layer == NK_BACKGROUND, effectsAvailable);
     if (dialog.exec() != QDialog::Accepted || !connected || saving || enteringDfu) return;
     const nk_color_t color = dialog.selectedColor();
     for (int index : indices)
     {
-        if (layer == NK_BACKGROUND)
-            colors[index].background = color;
-        else
-            colors[index].accent = color;
+        nk_color_t &target = layer == NK_BACKGROUND ? colors[index].background : colors[index].accent;
+        const unsigned mask =
+            layer == NK_BACKGROUND
+                ? NK_COLOR_SOURCE_MASK | ((color.flags & NK_COLOR_RAINBOW) ? NK_DIRECTION_MASK : 0U)
+                : NK_COLOR_RANDOM;
+        target = {static_cast<uint8_t>((target.flags & ~mask) | color.flags), color.r, color.g, color.b};
+        /* Per-key metadata can differ within one selection. The worker coalesces identical values. */
     }
+    emitSelectionColors(indices, layer);
     preview->setColors(colors);
     unsaved = true;
     setSaveStatus(QStringLiteral("Unsaved changes"));
     message->hide();
-    emit keyColorsRequested(indices, layer, color);
     refresh();
 }
 void MainWindow::refresh()
 {
     const bool editing = connected && !saving && !enteringDfu;
     slider->setEnabled(editing);
+    waveDelaySlider->setEnabled(editing && waveDelayAvailable);
+    staticIntervalSlider->setEnabled(editing && staticIntervalAvailable);
+    for (auto *control : speedControls) control->setEnabled(editing && speedsAvailable);
     save->setEnabled(editing && unsaved && (!macrosAvailable || macroPanel->validAssignments()));
     macroPanel->setEditingEnabled(!saving && !enteringDfu);
     resetColorsButton->setEnabled(editing);
@@ -405,6 +535,7 @@ void MainWindow::refresh()
     const bool colorEditing = editing && !preview->selectedKeys().isEmpty();
     backgroundButton->setEnabled(colorEditing);
     accentButton->setEnabled(colorEditing);
+    effectButton->setEnabled(colorEditing && effectsAvailable);
     preview->setLevel(slider->value(), connected);
 }
 
@@ -417,4 +548,137 @@ void MainWindow::setKeyboardMode(int mode, bool switching)
 {
     keyboardMode->setText(mode == 1 ? QStringLiteral("NKRO") : QStringLiteral("Boot keyboard"));
     keyboardMode->setToolTip(switching ? QStringLiteral("Keyboard interface switch in progress") : QString());
+}
+
+void MainWindow::editSelectionEffect()
+{
+    const auto indices = preview->selectedKeys();
+    if (!connected || saving || enteringDfu || indices.isEmpty()) return;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("keyEffectDialog"));
+    dialog.setWindowTitle(QStringLiteral("Change effect"));
+    QPalette palette = dialog.palette();
+    palette.setColor(QPalette::Window, QColor("#1a2230"));
+    palette.setColor(QPalette::WindowText, QColor("#e8edf5"));
+    palette.setColor(QPalette::Base, QColor("#10151e"));
+    palette.setColor(QPalette::Text, QColor("#e8edf5"));
+    palette.setColor(QPalette::Button, QColor("#2b3544"));
+    palette.setColor(QPalette::ButtonText, QColor("#e8edf5"));
+    palette.setColor(QPalette::Highlight, QColor("#91efc9"));
+    palette.setColor(QPalette::HighlightedText, QColor("#14251e"));
+    dialog.setPalette(palette);
+    dialog.setAutoFillBackground(true);
+    dialog.setStyleSheet(
+        QStringLiteral("QDialog {background:#1a2230;} QComboBox {padding:6px; min-width:190px;}"));
+    auto *form   = new QFormLayout(&dialog);
+    auto *effect = new QComboBox(&dialog);
+    effect->setObjectName(QStringLiteral("keyEffect"));
+    effect->addItem(QStringLiteral("Mixed — keep unchanged"), -1);
+    effect->addItem(QStringLiteral("Nanokey"), NK_EFFECT_NANOKEY);
+    effect->addItem(QStringLiteral("Wave"), NK_EFFECT_WAVE);
+    effect->addItem(QStringLiteral("Sniper"), NK_EFFECT_SNIPER);
+    int commonEffect = (colors[indices.front()].background.flags & NK_EFFECT_MASK) >> NK_EFFECT_SHIFT;
+    for (int index : indices)
+        if (((colors[index].background.flags & NK_EFFECT_MASK) >> NK_EFFECT_SHIFT) != commonEffect)
+            commonEffect = -1;
+    effect->setCurrentIndex(effect->findData(commonEffect));
+    auto *direction = new QComboBox(&dialog);
+    direction->setObjectName(QStringLiteral("effectDirection"));
+    direction->setAccessibleName(QStringLiteral("Direction"));
+    direction->addItem(QStringLiteral("Mixed — keep unchanged"), -1);
+    direction->addItem(QStringLiteral("Left to right"), NK_DIRECTION_RIGHT);
+    direction->addItem(QStringLiteral("Right to left"), NK_DIRECTION_LEFT);
+    direction->addItem(QStringLiteral("Top to bottom"), NK_DIRECTION_DOWN);
+    direction->addItem(QStringLiteral("Bottom to top"), NK_DIRECTION_UP);
+    bool directionEdited = false;
+    auto effectiveWave   = [&](int index)
+    {
+        int chosen = effect->currentData().toInt();
+        if (chosen < 0) chosen = (colors[index].background.flags & NK_EFFECT_MASK) >> NK_EFFECT_SHIFT;
+        return chosen == NK_EFFECT_WAVE;
+    };
+    auto refreshDirection = [&]
+    {
+        int common   = -2;
+        auto include = [&](uint8_t flags)
+        {
+            int value = (flags & NK_DIRECTION_MASK) >> NK_DIRECTION_SHIFT;
+            if (common == -2)
+                common = value;
+            else if (common != value)
+                common = -1;
+        };
+        for (int index : indices)
+        {
+            if (effectiveWave(index)) include(colors[index].accent.flags);
+        }
+        direction->setEnabled(common != -2);
+        if (!directionEdited)
+        {
+            const QSignalBlocker blocker(direction);
+            direction->setCurrentIndex(direction->findData(common < 0 ? -1 : common));
+        }
+    };
+    connect(direction, &QComboBox::currentIndexChanged, &dialog, [&] { directionEdited = true; });
+    connect(effect, &QComboBox::currentIndexChanged, &dialog, refreshDirection);
+    refreshDirection();
+    form->addRow(QStringLiteral("Effect"), effect);
+    form->addRow(QStringLiteral("Direction"), direction);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted || !connected || saving || enteringDfu) return;
+    const int chosen = effect->currentData().toInt();
+    const int selectedDirection =
+        directionEdited && direction->isEnabled() ? direction->currentData().toInt() : -1;
+    for (int index : indices)
+    {
+        auto &key = colors[index];
+        if (chosen >= 0)
+        {
+            key.background.flags =
+                static_cast<uint8_t>((key.background.flags & ~NK_EFFECT_MASK) | (chosen << NK_EFFECT_SHIFT));
+        }
+        if (effectiveWave(index) && selectedDirection >= 0)
+        {
+            key.accent.flags = static_cast<uint8_t>((key.accent.flags & ~NK_DIRECTION_MASK) |
+                                                    (selectedDirection << NK_DIRECTION_SHIFT));
+        }
+    }
+    emitSelectionColors(indices, NK_BACKGROUND);
+    if (selectedDirection >= 0)
+    {
+        QVector<int> waveKeys;
+        for (int index : indices)
+            if (effectiveWave(index)) waveKeys.append(index);
+        emitSelectionColors(waveKeys, NK_ACCENT);
+    }
+    preview->setColors(colors);
+    unsaved = true;
+    setSaveStatus(QStringLiteral("Unsaved changes"));
+    message->hide();
+    refresh();
+}
+
+void MainWindow::emitSelectionColors(const QVector<int> &indices, int layer)
+{
+    QSet<int> sent;
+    for (int index : indices)
+    {
+        if (sent.contains(index)) continue;
+        const nk_color_t value = layer == NK_BACKGROUND ? colors[index].background : colors[index].accent;
+        QVector<int> group;
+        for (int other : indices)
+        {
+            const nk_color_t candidate =
+                layer == NK_BACKGROUND ? colors[other].background : colors[other].accent;
+            if (nk_color_equal(candidate, value))
+            {
+                group.append(other);
+                sent.insert(other);
+            }
+        }
+        emit keyColorsRequested(group, layer, value);
+    }
 }

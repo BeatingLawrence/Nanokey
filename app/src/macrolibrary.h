@@ -4,7 +4,7 @@
 
 #include "colortypes.h"
 /* Local definitions are independent of hardware assignments. Each device UID
- * has its own persistent draft mapping for M1/M2/M3. */
+ * has its own persistent draft mapping for normal, Fn and Shift M1/M2/M3. */
 class MacroLibrary
 {
    public:

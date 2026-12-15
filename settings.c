@@ -31,15 +31,23 @@ bool nk_settings_set_brightness(nk_settings_t *s, uint32_t v)
 }
 bool nk_settings_dirty(const nk_settings_t *s)
 {
-    if (s->current.brightness != s->saved.brightness) return true;
+    if (s->current.wave_delay_seconds != s->saved.wave_delay_seconds ||
+        s->current.static_rainbow_minutes != s->saved.static_rainbow_minutes ||
+        s->current.brightness != s->saved.brightness ||
+        memcmp(s->current.speeds, s->saved.speeds, NK_SPEED_COUNT))
+        return true;
     for (unsigned i = 0; i < NK_KEY_COUNT; ++i)
         if (!nk_color_equal(s->current.keys[i].background, s->saved.keys[i].background) ||
             !nk_color_equal(s->current.keys[i].accent, s->saved.keys[i].accent))
             return true;
-    uint8_t a[NK_MACROS_SIZE], b[NK_MACROS_SIZE];
-    nk_macros_encode(a, s->current.macros);
-    nk_macros_encode(b, s->saved.macros);
-    return memcmp(a, b, sizeof a) != 0;
+    uint8_t a[NK_MACRO_SIZE], b[NK_MACRO_SIZE];
+    for (unsigned i = 0; i < NK_MACRO_SLOTS; ++i)
+    {
+        nk_macro_encode(a, &s->current.macros[i]);
+        nk_macro_encode(b, &s->saved.macros[i]);
+        if (memcmp(a, b, sizeof a)) return true;
+    }
+    return false;
 }
 bool nk_settings_save(nk_settings_t *s)
 {
@@ -108,7 +116,7 @@ bool nk_settings_handle(nk_settings_t *s, const uint8_t request[NK_REPORT_SIZE],
                 out.payload[3] = s->current.brightness;
                 out.payload[4] = s->saved.brightness;
                 out.payload[5] = NK_CAP_BRIGHTNESS | NK_CAP_SAVE | NK_CAP_KEY_COLORS | NK_CAP_STATUS |
-                                 NK_CAP_DFU | NK_CAP_MACROS;
+                                 NK_CAP_DFU | NK_CAP_MACROS | NK_CAP_EFFECTS | NK_CAP_SPEEDS;
                 out.payload[6] = s->keyboard_mode;
                 out.payload[7] = s->keyboard_switching;
                 memcpy(out.payload + 8, NANOKEY_MODEL, sizeof NANOKEY_MODEL - 1);
@@ -124,11 +132,70 @@ bool nk_settings_handle(nk_settings_t *s, const uint8_t request[NK_REPORT_SIZE],
                     out.status = NK_STATUS_BAD_REQUEST;
                     break;
                 }
-                if (nk_read_u16(in.payload) != NK_SETTING_BRIGHTNESS)
+                if (nk_read_u16(in.payload) == NK_SETTING_BRIGHTNESS)
+                {
+                    if (!nk_settings_set_brightness(s, nk_read_u32(in.payload + 2)))
+                        out.status = NK_STATUS_OUT_OF_RANGE;
+                }
+                else if (nk_read_u16(in.payload) == NK_SETTING_GENERATOR_SPEED ||
+                         nk_read_u16(in.payload) == NK_SETTING_SNIPER_SPEED)
+                {
+                    uint32_t speed = nk_read_u32(in.payload + 2);
+                    if (speed > NK_SPEED_MAX)
+                        out.status = NK_STATUS_OUT_OF_RANGE;
+                    else
+                        s->current.speeds[nk_read_u16(in.payload) - NK_SETTING_GENERATOR_SPEED] =
+                            (uint8_t)speed;
+                }
+                else if (nk_read_u16(in.payload) == NK_SETTING_STATIC_INTERVAL)
+                {
+                    uint32_t minutes = nk_read_u32(in.payload + 2);
+                    if (minutes > NK_STATIC_INTERVAL_MAX)
+                        out.status = NK_STATUS_OUT_OF_RANGE;
+                    else
+                        s->current.static_rainbow_minutes = (uint8_t)minutes;
+                }
+                else if (nk_read_u16(in.payload) == NK_SETTING_WAVE_DELAY)
+                {
+                    uint32_t seconds = nk_read_u32(in.payload + 2);
+                    if (seconds > NK_WAVE_DELAY_MAX)
+                        out.status = NK_STATUS_OUT_OF_RANGE;
+                    else
+                        s->current.wave_delay_seconds = (uint8_t)seconds;
+                }
+                else
                     out.status = NK_STATUS_UNKNOWN_SETTING;
-                else if (!nk_settings_set_brightness(s, nk_read_u32(in.payload + 2)))
-                    out.status = NK_STATUS_OUT_OF_RANGE;
                 snapshot(s, &out);
+                break;
+            case NK_CMD_GET_WAVE_DELAY:
+                if (in.length)
+                {
+                    out.status = NK_STATUS_BAD_REQUEST;
+                    break;
+                }
+                out.length     = 2;
+                out.payload[0] = s->current.wave_delay_seconds;
+                out.payload[1] = s->saved.wave_delay_seconds;
+                break;
+            case NK_CMD_GET_STATIC_INTERVAL:
+                if (in.length)
+                {
+                    out.status = NK_STATUS_BAD_REQUEST;
+                    break;
+                }
+                out.length     = 2;
+                out.payload[0] = s->current.static_rainbow_minutes;
+                out.payload[1] = s->saved.static_rainbow_minutes;
+                break;
+            case NK_CMD_GET_SPEEDS:
+                if (in.length)
+                {
+                    out.status = NK_STATUS_BAD_REQUEST;
+                    break;
+                }
+                out.length = NK_SPEED_COUNT * 2;
+                memcpy(out.payload, s->current.speeds, NK_SPEED_COUNT);
+                memcpy(out.payload + NK_SPEED_COUNT, s->saved.speeds, NK_SPEED_COUNT);
                 break;
             case NK_CMD_GET_KEY_COLORS:
             {
@@ -166,7 +233,8 @@ bool nk_settings_handle(nk_settings_t *s, const uint8_t request[NK_REPORT_SIZE],
                     break;
                 }
                 nk_color_t color;
-                if (in.payload[0] > NK_ACCENT || !nk_color_decode(&color, in.payload + 1))
+                if (in.payload[0] > NK_ACCENT || !nk_color_decode(&color, in.payload + 1) ||
+                    !nk_color_layer_valid(color, in.payload[0]))
                 {
                     out.status = NK_STATUS_OUT_OF_RANGE;
                     break;
@@ -249,14 +317,13 @@ bool nk_settings_handle(nk_settings_t *s, const uint8_t request[NK_REPORT_SIZE],
                     out.status = NK_STATUS_BAD_REQUEST;
                     break;
                 }
-                nk_macro_t macros[NK_MACRO_SLOTS];
                 if (!s->macro_upload || s->macro_upload_size != NK_MACROS_SIZE ||
-                    !nk_macros_decode(macros, s->macro_staging))
+                    !nk_macros_decode(NULL, s->macro_staging))
                 {
                     out.status = NK_STATUS_OUT_OF_RANGE;
                     break;
                 }
-                memcpy(s->current.macros, macros, sizeof macros);
+                nk_macros_decode(s->current.macros, s->macro_staging);
                 ++s->macro_revision;
                 s->macro_upload = false;
                 snapshot(s, &out);

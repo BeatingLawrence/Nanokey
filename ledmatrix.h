@@ -137,7 +137,11 @@ extern "C"
 
     void initLedMatrix();
 
+    /* Set pending frame only; transmission never blocks the key scan. */
     void setLed(uint8_t row, uint8_t col, rgb color);
+    void pollLedMatrix(uint32_t now);
+    void stopLedMatrix(void);
+    void ledMatrixTransferComplete(bool success);
 
 #ifdef __cplusplus
 }

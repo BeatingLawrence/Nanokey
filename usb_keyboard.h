@@ -10,6 +10,8 @@
  * to drain before advancing to the next action. */
 bool usb_keyboard_try_update(const usb_hid_nkro_report_t *keys, bool enabled);
 /* Board policy: a configured but suspended/failed/unpowered link is inactive. */
+bool usb_consumer_try_update(uint16_t usage, bool enabled);
+void usb_consumer_update(uint16_t usage, bool enabled);
 bool usb_keyboard_link_active(const usb_hid_status_t *status);
 void usb_keyboard_update(const usb_hid_nkro_report_t *keys, bool enabled);
 #endif

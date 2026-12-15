@@ -23,3 +23,6 @@ inline KeyColorMap defaultKeyColors()
     nk_configuration_defaults(&c);
     return KeyColorMap(c.keys, c.keys + NK_KEY_COUNT);
 }
+
+/* Restore the complete default lighting configuration, including Nanokey effects. */
+inline void resetKeyColors(KeyColorMap &colors) { colors = defaultKeyColors(); }

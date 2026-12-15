@@ -69,13 +69,13 @@ Request payload: empty. Response payload: 54 bytes.
 | 0 | 3 | Firmware major, minor, patch; defined in `firmware_version.h` |
 | 3 | 1 | Current RAM brightness level |
 | 4 | 1 | Last saved brightness level |
-| 5 | 1 | Capabilities: bit 0 brightness, bit 1 explicit save, bit 2 per-key colors, bit 3 live status, bit 4 DFU entry, bit 5 macros |
+| 5 | 1 | Capabilities: bit 0 brightness, bit 1 explicit save, bit 2 per-key colors, bit 3 live status, bit 4 DFU entry, bit 5 macros, bit 6 lighting effects, bit 7 generator speeds |
 | 6 | 1 | Active keyboard mode: `0` boot keyboard, `1` NKRO |
 | 7 | 1 | Keyboard interface switch in progress: `0` or `1` |
 | 8 | 20 | ASCII model name, zero-padded |
 | 28 | 24 | ASCII MCU UID serial, fixed-width, no terminator required |
 | 52 | 1 | Any unsaved configuration changes: `0` or `1` |
-| 53 | 1 | Color encoding version: `1` |
+| 53 | 1 | Color/feature format: `5` (firmware 0.10.0); formerly `1`..`4` |
 
 The desktop app sends HELLO after automatic discovery. It validates protocol,
 payload length, capabilities, color format and brightness range before enabling controls. It then reads current and saved key colors and subscribes to status changes.
@@ -146,18 +146,32 @@ keyboard events and LED lock reports remain independent of this channel.
 
 ## Per-key colors (firmware 0.3.0)
 
-A color is exactly four bytes: **flags, R, G, B**. Flag bit 0 means random;
-all other flag bits are reserved and currently rejected. In random mode the RGB
-bytes are ignored and canonicalized to zero. A key has two such records:
+A color is exactly four bytes: **flags, R, G, B**. Color formats 2 and 3 use the
+following flags (format 1 supported Random only):
+
+| Bits | Background | Accent |
+| --- | --- | --- |
+| 0 | Static rainbow (random RGB per key) | Random color |
+| 1 | Dynamic rainbow background | Reserved, rejected |
+| 2..4 | Effect: 0 Nanokey, 1 Wave, 2 Sniper; other values rejected | Reserved, rejected |
+| 5..6 | Rainbow direction | Wave direction |
+| 7 | Reserved, rejected | Reserved, rejected |
+
+Directions are 0 left-to-right, 1 right-to-left, 2 top-to-bottom, 3 bottom-to-top.
+Random and Rainbow cannot both be set. Random RGB bytes are ignored and
+canonicalized to zero. Rainbow retains the underlying RGB; it is displayed again
+when the flag is cleared. Effect and direction flags are retained independently
+of the color source. A key has two such records:
 background followed by accent. No compiler struct padding is placed on USB.
 
 Indices are `row * 17 + column` in the existing 6x17 electrical matrix. There
 are 102 slots and 87 physical keys. The shared `nk_key_exists()` mask rejects
 writes to ghost positions; the photo-based app layout uses the same addresses.
-Background is the idle color. Accent is used by the existing press/fade effect.
+Background is the idle color. Accent is used by the selected Nanokey, Wave or Sniper effect.
 Global brightness scales both colors. Defaults are white background and red accent.
-Random background is resolved once on activation/edit or boot; random accent
-is resolved on each new press and remains stable through the release fade.
+Static rainbow background is resolved on activation/edit or boot and refreshed
+at the configured real-time interval (format 3). Random accent is resolved on
+each new press and remains stable through the release fade.
 The flash stores the random flag, not a sampled RGB result.
 
 ### `4`: GET_KEY_COLORS
@@ -223,14 +237,17 @@ command, disables editing during entry and waits for normal rediscovery after
 the bootloader exits. The button is disabled on firmware without the capability.
 
 Reset colors is a desktop action using SET_KEY_COLOR batches, not a flash erase:
-it sets every physical key to flags=0, RGB white background and RGB red accent,
-leaves brightness unchanged and requires explicit SAVE_SETTINGS for persistence.
+it restores Nanokey on every physical key, RGB white background and RGB red
+accent. Both flag bytes are cleared, removing Random/Rainbow and all effect and
+direction overrides. Brightness and macros remain unchanged. It requires explicit
+SAVE_SETTINGS for persistence.
 
-## Macros (firmware 0.5.0)
+## Macros (firmware 0.10.0 / format 5)
 
 The computer owns the complete macro library. Only the definitions assigned to
-M1/M2/M3 are transferred by Save settings. Disabled/unassigned definitions remain
-on the computer. The keyboard contains three slots, at most one definition per
+M1/M2/M3 or their Fn/Shift combinations are transferred by Save settings.
+Disabled/unassigned definitions remain on the computer. The keyboard contains
+nine slots, at most one definition per
 trigger. IDs must be unique and nonzero; an unused slot is entirely zero.
 
 Each definition is encoded in 536 bytes, with no C ABI padding:
@@ -239,18 +256,24 @@ Each definition is encoded in 536 bytes, with no C ABI padding:
 | --- | --- | --- |
 | 0 | 4 | Persistent macro ID, little-endian |
 | 4 | 16 | Printable ASCII name, zero-padded; all 16 bytes may be used |
-| 20 | 1 | Trigger: 1 M1, 2 M2, 3 M3 (0 only for an unused slot) |
+| 20 | 1 | Trigger: 1..3 M1/M2/M3, 4..6 Fn+M1/M2/M3, 7..9 Shift+M1/M2/M3; 0 unused |
 | 21 | 1 | Mode: 0 loop, 1 once, 2 continuous |
 | 22 | 2 | Block count, 1..128 |
 | 24 | 512 | Up to 128 four-byte blocks; unused blocks zero |
 
-Each block contains action (byte), Keyboard/Keypad HID usage (byte), time in
-milliseconds (little-endian uint16). Actions: 0 press, 1 release, 2 wait.
-Press/release require usage 0x04..0xe7 and time zero. Wait requires key zero and
-1..65535 ms. Consumer/system reports, Fn, M1/M2/M3 and recursive macro calls are
-not macro actions. Modifiers use ordinary HID usages 0xe0..0xe7.
+Each block contains action (byte), HID usage (byte), time in milliseconds
+(little-endian uint16). Actions: **0 keyboard press, 1 keyboard release, 2 wait,
+3 Consumer Control press, 4 Consumer Control release**. Keyboard actions use
+Usage Page 0x07, usages 0x04..0xe7, including modifiers 0xe0..0xe7. Consumer actions
+use Page 0x0c and accept Next track 0xb5, Previous track 0xb6, Stop 0xb7,
+Play/Pause 0xcd, Mute 0xe2, Volume up 0xe9 and Volume down 0xea. Every press/release
+has time zero. Wait has key zero and 1..65535 ms. System controls, Fn, macro
+trigger keys and recursive macro calls are not actions.
 
-The complete assigned set is three encoded definitions (1608 bytes).
+The complete assigned set is nine encoded definitions (4824 bytes). Format 5
+in HELLO advertises this layout. Previous formats used three definitions (1608
+bytes); the current app leaves macro upload disabled on that older firmware,
+while preserving its lighting controls and the local library.
 
 - **8 GET_MACROS**: request `[source, offsetLE16, count]`, source 0 RAM / 1 saved,
   count 1..50. Response repeats the four request bytes followed by the data.
@@ -258,7 +281,7 @@ The complete assigned set is three encoded definitions (1608 bytes).
 - **10 MACROS_WRITE**: `[offsetLE16, count, bytes...]`, count 1..51. Offsets must
   be contiguous from zero; response empty. Normal identical-sequence retries are
   idempotent and do not append twice.
-- **11 MACROS_COMMIT**: empty request. Requires all 1608 bytes and validates the
+- **11 MACROS_COMMIT**: empty request. Requires all 4824 bytes and validates the
   entire set, including unique IDs/triggers, before replacing RAM definitions.
   Response is the three-byte settings snapshot. Playback is stopped on the next
   foreground iteration. Failed validation leaves existing definitions intact.
@@ -274,12 +297,166 @@ replaces the previous macro. Stops and iteration boundaries release macro-owned
 keys; physically held keys are merged independently. USB playback waits for the
 previous report to drain before proceeding, retries backpressure, and starts wait
 blocks after preceding reports are acknowledged. Timing is a minimum delay plus
-scan/transport latency. Fn suppression, USB session loss/suspend, transport
-switches and definition replacement cancel playback. Bluetooth uses the existing
-six-key transport and its existing delivery behavior.
+scan/transport latency. Session loss/suspend, transport switches and definition
+replacement cancel playback. All macro-owned keyboard and Consumer states are
+released on stop, cancellation, replacement and iteration boundaries. Boundary
+releases use one endpoint at a time and wait through backpressure. A Consumer
+press replaces the currently held Consumer usage; a release clears it only when
+it matches. Both USB queues must drain before the next action or wait starts.
+Bluetooth uses its existing keyboard and Consumer commands; physical validation
+of this change is performed on USB.
 
-Flash schema 2 stores lighting plus assigned macros (2425-byte payload, 2456-byte
-committed record, three records per 8 KiB logical bank). Schema 1 color/brightness
-records are read and migrated with empty macro slots; the first schema 2 write
-uses the opposite logical bank. Both old brightness-only and schema 1 recovery
-are tested under interrupted writes. The settings region remains 16 KiB.
+A trigger is selected when the physical M key goes down and remains latched
+until its release. Fn takes precedence over Shift when both are held. Changing
+modifiers while holding M does not fire another assignment. Either Shift works;
+physical Shift remains part of ordinary keyboard state. Fn suppresses physical
+typing while held, but permits Fn-triggered macro output.
+
+Flash schema 7 stores the same lighting prefix followed by nine 536-byte macro
+slots, two speed bytes, static interval and Wave delay. The payload is 5645 bytes,
+the committed record 5672 bytes. The existing 16 KiB region and alternating 8 KiB
+logical banks remain; one full record fits per bank. Each changed explicit save
+therefore rotates to the other bank. Identical configurations skip writes.
+Schemas 1..6 load with their original colors, macros and settings; six additional
+slots start empty. The first migration save commits in the opposite bank, leaving
+the old record recoverable throughout interrupted writes. All write boundaries
+are tested, including nine fully populated 128-block macros.
+
+Journal scratch buffers occupy 11,320 bytes of RAM2 instead of large stack
+copies. Decoders validate first and write directly only after success, with one
+macro temporary at a time. The STM32 linker reserves 16 KiB for stack and emits
+stack-usage reports. This synchronous journal API is foreground-only and
+non-reentrant; scratch is filled before use and does not require startup zeroing.
+
+
+## Lighting effects (firmware 0.6.0)
+
+HELLO capability bit 6 and color format 2 advertise these flags. No new transport
+commands are needed: GET_KEY_COLORS reads the complete flags and SET_KEY_COLOR
+sets one complete layer record atomically for a selection. Hosts changing only a
+color must preserve each key's unrelated effect/direction bits, grouping identical
+resulting records into batches. The app does this for mixed selections too.
+
+- **Nanokey**: the original reactive accent while held, followed by its release
+  fade. The fade now follows elapsed time rather than main-loop frequency.
+- **Rainbow**: background source, independent of the selected effect; four
+  directions with a common clock (4096 ms per full-board cycle at 1×).
+- **Wave**: a moving accent band over the background, using the same clock and
+  physical coordinate field; four independent per-key direction choices.
+- **Sniper**: a rising physical press on a Sniper key launches two fronts on its
+  row, moving left/right at 12.5 key units/second. Every physical key on that row
+  can receive them, including keys using Wave or Nanokey. Each pulse uses its
+  origin's accent, including one sampled Random accent. It does not fire from
+  macro playback. Background generators continue underneath. Pulse half-width is
+  1 key unit with a half-key full-accent core, and lifetime is 1600 ms. Each key
+  sees roughly 80 ms at full accent, with short fading shoulders. Strongest pulse wins; latest wins ties, including
+  simultaneous detections in matrix scan order. Sixteen pulses are retained;
+  a new one replaces the oldest if full.
+
+All changes preview in RAM, share the existing explicit save/error response and
+persist through the configuration journal. Generator speeds are configurable as described below. See [lighting.md](../lighting.md) for scheduling and driver details.
+
+
+## Generator speeds (firmware 0.7.0)
+
+HELLO capability bit 7 advertises speed support. Protocol version and color
+format remain unchanged. Two settings apply globally:
+
+| Setting ID | Meaning |
+| --- | --- |
+| 2 | Shared speed for Rainbow, Wave and Nanokey |
+| 3 | Independent speed for Sniper pulses |
+
+Use SET_SETTING with the existing `[setting_id:u16, value:u32]` request and
+three-byte settings response. Values 0..6 mean **1/8×, 1/4×, 1/2×, 1×, 2×, 4×,
+8×**; default is 3 (1×). Other values are OUT_OF_RANGE without changing RAM.
+Changes preview immediately and use the existing explicit SAVE_SETTINGS and
+storage-error response. Fn brightness saves do not persist pending speed edits.
+Reset colors keeps both speed choices, brightness and macros unchanged.
+
+Command **12 GET_SPEEDS** has an empty request and a four-byte response:
+`[current_shared, current_sniper, saved_shared, saved_sniper]`. Nonempty requests
+are BAD_REQUEST. The app reads this once during recognition on capable firmware;
+there is no idle polling. Unsupported older firmware keeps speed controls disabled.
+
+Directional signals use normalized physical coordinates over the complete board.
+Left-to-right uses x; right-to-left uses `65535-x`. Top-to-bottom uses y;
+bottom-to-top uses `65535-y`. All use the same advancing phase, without separate
+start times. Opposite directions reach their destination edges together; both
+axes complete their cycle in the same period. At 1× the period is 4096 ms;
+multiply/divide the rate by the selected power of two. Wave's cycle includes
+complete entry and exit, as described under Wave delay.
+Speed changes advance to the change boundary at the old rate, then continue at
+the new rate, preserving generator phase and positions of active Sniper pulses.
+
+The canonical configuration retains its 2425-byte schema-3 prefix and appends
+`[shared_speed:u8, sniper_speed:u8]`. Schema 4 still fits three 2456-byte records
+per 8 KiB bank, preserving the existing wear leveling and commit strategy. All
+previous formats migrate to 1×; interrupted migration is tested at every write.
+
+
+## Static and dynamic rainbow (firmware 0.8.0 / color format 3)
+
+Background flag bit 0 selects **Static rainbow**: independent saturated random
+colors retained between refreshes. Bit 1 selects **Dynamic rainbow**: the moving
+directional field. They are mutually exclusive. Clearing both restores RGB
+selection. Accent bit 0 remains random-on-press; periodic refresh never changes
+accent colors. Dynamic rainbow keeps its own direction in background bits 5..6;
+Wave direction remains in the accent flags.
+
+Setting **4 STATIC_INTERVAL** uses SET_SETTING's existing u16 ID/u32 value and
+three-byte settings response. Values are real minutes **0..60**, where 0 means
+Off and 1 is the default. Generator speed does not scale this timer. A change
+restarts its countdown; Off retains cached static colors until reactivation or
+restart. Invalid values are OUT_OF_RANGE and leave settings unchanged.
+
+Command **13 GET_STATIC_INTERVAL** has an empty request and a two-byte response:
+`[current_minutes, saved_minutes]`. Nonempty requests are BAD_REQUEST. Color
+format 3 in HELLO advertises support without changing the report envelope. The
+app reads it once during discovery. Old formats 1/2 keep interval editing disabled.
+
+Each periodic batch samples hardware randomness once and uses a bounded integer
+PRNG to select a new hue for every static background. There are no per-key tasks,
+allocations or flash writes during refresh; inactive USB lighting skips sampling.
+
+Schema 5 appends one interval byte to the existing 2427-byte schema-4 prefix.
+Records remain 2456 bytes, three per bank. Schema 4 retains both speed values;
+all older schemas receive a default interval of one minute. Explicit Save
+settings persists the interval with the full configuration. Fn brightness saves
+and Reset colors do not implicitly save or change the interval.
+
+
+## Wave delay (firmware 0.9.0 / color format 4)
+
+Color format 4 in HELLO advertises Wave-delay support; the per-key flag encoding
+is unchanged. Setting **5 WAVE_DELAY** uses SET_SETTING's existing u16 ID/u32
+value and three-byte settings response. Values are **0..10 real seconds**,
+default 0. Invalid values return OUT_OF_RANGE without changing RAM.
+
+Command **14 GET_WAVE_DELAY** takes an empty request and returns two bytes:
+`[current_seconds, saved_seconds]`. Nonempty requests return BAD_REQUEST. The app
+reads this once during discovery; older firmware keeps the delay slider disabled.
+
+Since firmware 0.9.2 the delay applies exclusively to Wave. Wave enters from
+outside the board and exits completely before pausing; it never wraps its tail
+to the entry edge. Its active cycle, including entry and exit, is 4096 virtual
+ms at 1×. During the pause Wave contributes no accent. Dynamic rainbow uses a
+separate continuous clock and keeps moving, including on Wave keys. Wave's four
+directions pause and resume together; the four background directions remain
+synchronized independently. Speed changes preserve both phases and do not scale
+the pause. Nanokey release fades, Sniper pulses, Static rainbow refresh, key scanning
+and USB service continue during the pause. Changing the delay during a pause
+preserves the elapsed pause; reducing it below the time already spent resumes
+immediately. Zero restores continuous cycling.
+
+Schema 6 appends one delay byte to the 2428-byte schema-5 prefix, retaining
+2456-byte records and three records per 8 KiB logical bank. Schemas 1..5 migrate
+with zero delay and retain their existing settings. Explicit Save settings
+persists the delay with the complete configuration; Reset colors and Fn
+brightness saves preserve it. Interrupted migration is tested at every write.
+
+
+Firmware 0.9.2 renames the former CYCLE_DELAY/GET_CYCLE_DELAY symbols to
+WAVE_DELAY/GET_WAVE_DELAY. Wire setting ID 5, command ID 14, the saved byte offset,
+color format 4 and journal schema 6 remain compatible; existing delay values now
+apply only to Wave. Editing Wave delay cannot change the background clock.
